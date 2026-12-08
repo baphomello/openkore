@@ -1420,6 +1420,10 @@
 0AF6 88
 0AF7 32
 0AFF -1
+# Zero Americas sends a four-byte zero padding record before the first map
+# status packet. It follows the client map-login account-ID probe and must be
+# framed separately so the following 01D7/00B0 records are not swallowed.
+0000 4
 0B08 -1
 0B09 -1
 0B0B 4
