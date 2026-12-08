@@ -176,6 +176,14 @@ storageEncryptKey 0x050B6F79, 0x0202C179, 0x0E20120, 0x04FA43E3, 0x0179B6C8, 0x0
 sendCryptKeys 0x2FC330DD, 0x4D914DE2, 0x01C04E1F
 blockingPlayerCancel 1
 
+[PoringPedia - Zero Americas (XKore)]
+serverType ZeroAmericas
+serverEncoding UTF-8
+charBlockSize 175
+addTableFolders kRO/ZeroAmericas;kRO/Zero;kRO
+pinCode 1
+sendCryptKeys 0x2FC330DD, 0x4D914DE2, 0x01C04E1F
+
 # http://ro.gnjoy.com/
 [Korea - kRO: Sara/Rangidis/Thanatos]
 ip 112.175.128.137
