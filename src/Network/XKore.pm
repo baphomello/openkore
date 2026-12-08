@@ -129,7 +129,16 @@ sub serverRecv {
 sub serverSend {
 	my $self = shift;
 	my $msg = shift;
+	if ($masterServer && ($masterServer->{serverType} || '') eq 'ZeroAmericas'
+		&& !$self->{zeroAmericasTransparent}) {
+		return;
+	}
 	Plugins::callHook('Network::serverSend/pre', {msg => \$msg});
+	$self->{client}->send("S".pack("v", length($msg)).$msg) if ($self->serverAlive);
+}
+
+sub sendRawToServer {
+	my ($self, $msg) = @_;
 	$self->{client}->send("S".pack("v", length($msg)).$msg) if ($self->serverAlive);
 }
 
@@ -216,7 +225,7 @@ sub clientSend {
 	my $msg = shift;
 
 	my $switch = uc(unpack("H2", substr($msg, 1, 1))) . uc(unpack("H2", substr($msg, 0, 1)));
-	if ($switch eq "02AE" && !($self->getState() == Network::IN_GAME_BUT_UNINITIALIZED && $self->{uninitializedCharacter})) { #initialize_message_id_encryption
+	if ($switch eq "02AE" && !($self->getState() == Network::IN_GAME_BUT_UNINITIALIZED && $self->{uninitializedCharacter}) && !$self->{zeroAmericasTransparent}) { #initialize_message_id_encryption
 		$msg = "";
 	}
 
@@ -413,6 +422,7 @@ sub resetPacketState {
 	$self->{tokenizer}->clear;
 	$currentClientKey = 0;
 	$messageSender->{encryption}->{crypt_key} = 0 if $messageSender && $messageSender->{encryption};
+	delete $self->{zeroAmericasTransparent};
 }
 
 ##
@@ -452,6 +462,11 @@ sub recv {
 			substr($self->{incomingPackets}, $len + 3, length($self->{incomingPackets}) - $len - 3)
 			: "";
 		if ($type eq "R") {
+			if ($self->{zeroAmericasTransparent}) {
+				$self->clientSend($msg);
+				$self->{serverPackets} .= $msg;
+				next;
+			}
 			if ($self->getState() == Network::IN_GAME_BUT_UNINITIALIZED && $self->{uninitializedCharacter}) {
 				$self->clientSend($msg);
 				$self->{serverPackets} .= $msg;
@@ -466,6 +481,26 @@ sub recv {
 			$self->{serverPackets} .= $msg;
 		} elsif ($type eq "S") {
 			# Server-bound (or "to server") packets
+			if ($masterServer && ($masterServer->{serverType} || '') eq 'ZeroAmericas'
+				&& $self->isZeroAmericasMapLogin($msg)) {
+				$self->{zeroAmericasTransparent} = 1;
+				$self->setState(Network::IN_GAME_BUT_UNINITIALIZED);
+				$self->{uninitializedCharacter} = 1;
+				$self->initializeMessageIDEncryption($msg);
+				$self->sendRawToServer($msg);
+				$bytesSent += length($msg);
+				next;
+			}
+			if ($self->{zeroAmericasTransparent}) {
+				$self->sendRawToServer($msg);
+				$bytesSent += length($msg);
+				next;
+			}
+			if ($masterServer && ($masterServer->{serverType} || '') eq 'ZeroAmericas') {
+				$self->sendRawToServer($msg);
+				$bytesSent += length($msg);
+				next;
+			}
 			if ($self->getState() == Network::IN_GAME_BUT_UNINITIALIZED && $self->{uninitializedCharacter}) {
 				$self->initializeMessageIDEncryption($msg);
 				$self->serverSend($msg);
@@ -481,7 +516,7 @@ sub recv {
 			my ($address, $port) = unpack('x a4 n', $msg);
 			my $changed = defined($self->{connectionContext}) && $self->{connectionContext} ne $msg;
 			$self->{connectionContext} = $msg;
-			if ($changed && $self->{uninitializedCharacter} && $masterServer && $port == $masterServer->{port} && $address eq inet_aton($masterServer->{ip})
+			if ($changed && $self->{uninitializedCharacter} && !$self->{zeroAmericasTransparent} && $masterServer && $port == $masterServer->{port} && $address eq inet_aton($masterServer->{ip})
 				&& !(defined($map_ip) && defined($map_port) && $map_port == $port && inet_aton($map_ip) eq $address)) {
 				$self->resetPacketState;
 				$self->setState(Network::NOT_CONNECTED);
@@ -691,18 +726,23 @@ sub initializeMessageIDEncryption {
 	my ($self, $msg) = @_;
 	return unless $messageSender && $messageSender->{encryption};
 	return unless $messageSender->{encryption}->{crypt_key_3};
+	return unless $self->isZeroAmericasMapLogin($msg);
+
+	$messageSender->{encryption}->{crypt_key} = $messageSender->{encryption}->{crypt_key_1};
+}
+
+sub isZeroAmericasMapLogin {
+	my ($self, $msg) = @_;
 	return unless length($msg) >= 2;
 
 	my $mapLogin = $messageSender->{packet_lut}{map_login};
 	return unless defined $mapLogin;
 
 	my $switch = sprintf("%04X", unpack("v", substr($msg, 0, 2)));
-	my $wireMapLogin = $switch eq '0436'
+	return 1 if $switch eq uc($mapLogin);
+	return $switch eq '0436'
 		&& $masterServer
 		&& ($masterServer->{serverType} || '') eq 'ZeroAmericas';
-	return unless $switch eq uc($mapLogin) || $wireMapLogin;
-
-	$messageSender->{encryption}->{crypt_key} = $messageSender->{encryption}->{crypt_key_1};
 }
 
 sub getRecvPackets {
