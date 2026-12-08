@@ -183,6 +183,7 @@ charBlockSize 175
 addTableFolders kRO/ZeroAmericas;kRO/Zero;kRO
 pinCode 1
 sendCryptKeys 0x2FC330DD, 0x4D914DE2, 0x01C04E1F
+field_tu_ac01_a iz_ac01_a
 
 # http://ro.gnjoy.com/
 [Korea - kRO: Sara/Rangidis/Thanatos]
