@@ -176,10 +176,20 @@ sub beep {
 
 sub setWinDim {
 	my $self = shift;
-	my($wLeft, $wTop, $wRight, $wBottom) = $self->{out_con}->Window() or die "Can't find initial dimentions for the output window\n";
-	my($bCol, $bRow) = $self->{out_con}->Size() or die "Can't find dimentions for the output buffer\n";
+	my($wLeft, $wTop, $wRight, $wBottom) = $self->{out_con}->Window();
+	my($bCol, $bRow) = $self->{out_con}->Size();
+	$wLeft = 0 unless defined $wLeft;
+	$wTop = 0 unless defined $wTop;
+	$wRight = $wLeft + 79 unless defined $wRight && $wRight >= $wLeft;
+	$wBottom = $wTop + 24 unless defined $wBottom && $wBottom >= $wTop;
+	$bRow = $wBottom + 1 unless defined $bRow && $bRow > $wBottom;
 	$self->{out_con}->Window(1, $wLeft, $bRow - $wBottom - 1, $wRight, $bRow - 1);# or die "Can't set dimentions for the output window\n";
-	@{$self}{qw(left out_top right in_line)} = $self->{out_con}->Window() or die "Can't find new dimentions for the output window\n";
+	my($left, $out_top, $right, $in_line) = $self->{out_con}->Window();
+	$left = $wLeft unless defined $left;
+	$out_top = $wTop unless defined $out_top;
+	$right = $wRight unless defined $right;
+	$in_line = $bRow - 1 unless defined $in_line;
+	@{$self}{qw(left out_top right in_line)} = ($left, $out_top, $right, $in_line);
 	$self->{out_bot} = $self->{in_line} - 1; #one line above the input line
 	$self->{out_line} = $self->{in_line};
 	$self->{out_col} = $self->{in_pos} = $self->{left};
