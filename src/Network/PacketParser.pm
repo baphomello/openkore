@@ -413,7 +413,8 @@ sub process {
 	while (my $message = $tokenizer->readNext(\$type)) {
 		$handleContainer->{bytesProcessed} += length($message);
 		$handleContainer->{lastPacketTime} = time;
-		if ($net && $net->version == 1 && $net->getState == Network::IN_GAME_BUT_UNINITIALIZED && $net->{uninitializedCharacter}) {
+		if ($net && $net->version == 1 && $net->getState == Network::IN_GAME_BUT_UNINITIALIZED && $net->{uninitializedCharacter}
+			&& ($handleContainer->{hook_prefix} || '') eq 'Network::ClientReceive') {
 			push @result, $message;
 			next;
 		}

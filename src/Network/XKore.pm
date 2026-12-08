@@ -454,6 +454,7 @@ sub recv {
 		if ($type eq "R") {
 			if ($self->getState() == Network::IN_GAME_BUT_UNINITIALIZED && $self->{uninitializedCharacter}) {
 				$self->clientSend($msg);
+				$self->{serverPackets} .= $msg;
 				next;
 			}
 			# Client-bound (or "from server") packets
@@ -466,6 +467,7 @@ sub recv {
 		} elsif ($type eq "S") {
 			# Server-bound (or "to server") packets
 			if ($self->getState() == Network::IN_GAME_BUT_UNINITIALIZED && $self->{uninitializedCharacter}) {
+				$self->initializeMessageIDEncryption($msg);
 				$self->serverSend($msg);
 				$bytesSent += length($msg);
 				next;
@@ -683,6 +685,24 @@ sub decryptMessageID {
 
 	# Debug Log
 	debug (sprintf("Decrypted MID : [%04X]->[%04X] / KEY : [0x%04X]->[0x%04X]\n", $oldMID, $messageID, $oldKey, ($currentClientKey >> 16) & 0x7FFF), "sendPacket", 0) if $config{debugPacket_sent};
+}
+
+sub initializeMessageIDEncryption {
+	my ($self, $msg) = @_;
+	return unless $messageSender && $messageSender->{encryption};
+	return unless $messageSender->{encryption}->{crypt_key_3};
+	return unless length($msg) >= 2;
+
+	my $mapLogin = $messageSender->{packet_lut}{map_login};
+	return unless defined $mapLogin;
+
+	my $switch = sprintf("%04X", unpack("v", substr($msg, 0, 2)));
+	my $wireMapLogin = $switch eq '0436'
+		&& $masterServer
+		&& ($masterServer->{serverType} || '') eq 'ZeroAmericas';
+	return unless $switch eq uc($mapLogin) || $wireMapLogin;
+
+	$messageSender->{encryption}->{crypt_key} = $messageSender->{encryption}->{crypt_key_1};
 }
 
 sub getRecvPackets {
