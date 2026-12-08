@@ -398,7 +398,11 @@ sub writeOutput {
 	return if $self->{headless};
 
 	#wrap the text
-	local($Text::Wrap::columns) = $self->{right} - $self->{left} + 1;
+	my $left = defined $self->{left} ? $self->{left} : 0;
+	my $right = defined $self->{right} ? $self->{right} : ($left + 79);
+	my $columns = $right - $left + 1;
+	$columns = 2 if $columns < 2;
+	local($Text::Wrap::columns) = $columns;
 	my ($endspace) = $message =~ /(\s*)$/; #Save trailing whitespace: wrap kills spaces near wraps, especialy at the end of stings, so "\n" becomes "", not what we want
 	$message = wrap('', '', $message);
 	$message =~ s/\s*$/$endspace/; #restore the whitespace
