@@ -27,7 +27,7 @@ my @tests = qw(
 	PluginsHookTest
 	FileParsersTest
 	DynamicPortalGroupsTest
-	NetworkTest RodexCoreTest
+	NetworkTest ZeroAmericasProfileTest RodexCoreTest
 	QuestReceiveTest AreaSpellReceiveTest
 	FieldTest
 	NativeClosestWalkableTest

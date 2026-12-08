@@ -42,6 +42,8 @@ WhirlpoolTest.pm
 
 NativeClosestWalkableTest.pm
 LogDebugEnabledTest.pm
+ZeroAmericasProfileTest.pm
+zero-americas-send-guard.t
 ErrorHandlerTest.pm
 CastConditionsTest.pm
 console-window.t

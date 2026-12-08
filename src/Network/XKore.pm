@@ -126,13 +126,16 @@ sub serverRecv {
 	return $packets;
 }
 
+sub syntheticSendAllowed {
+	my $self = shift;
+	return !($masterServer && ($masterServer->{serverType} || '') eq 'ZeroAmericas'
+		&& !$self->{zeroAmericasTransparent});
+}
+
 sub serverSend {
 	my $self = shift;
 	my $msg = shift;
-	if ($masterServer && ($masterServer->{serverType} || '') eq 'ZeroAmericas'
-		&& !$self->{zeroAmericasTransparent}) {
-		return;
-	}
+	return unless $self->syntheticSendAllowed;
 	Plugins::callHook('Network::serverSend/pre', {msg => \$msg});
 	$self->{client}->send("S".pack("v", length($msg)).$msg) if ($self->serverAlive);
 }

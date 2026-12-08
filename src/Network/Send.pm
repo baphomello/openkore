@@ -236,6 +236,7 @@ sub sendToServer {
 
 	shouldnt(length($msg), 0);
 	return unless ($net->serverAlive);
+	return if $net->can('syntheticSendAllowed') && !$net->syntheticSendAllowed;
 
 	my $messageID = uc(unpack("H2", substr($msg, 1, 1))) . uc(unpack("H2", substr($msg, 0, 1)));
 
