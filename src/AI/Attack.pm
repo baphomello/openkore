@@ -558,6 +558,14 @@ sub resolve_movetoattack_pos {
 	delete $actor->{movetoattack_pos};
 }
 
+sub shouldDeferSkill {
+	my ($prefix, $target) = @_;
+	return 0 unless Plugins::hasHook('AI::Attack::shouldDeferSkill');
+	my %hook = (prefix => $prefix, target => $target, actor => $char, defer => 0);
+	Plugins::callHook('AI::Attack::shouldDeferSkill', \%hook);
+	return $hook{defer};
+}
+
 sub main {
 	# `main` is the core combat brain. It predicts movement, chooses the attack
 	# method, handles kiting/chasing, and finally sends weapon or skill attacks.
@@ -707,6 +715,7 @@ sub main {
 		$combo_state = undef;
 	}
 
+	my $deferredSkill = 0;
 	my $i = 0;
 	while (exists $config{"attackComboSlot_$i"} && !$char->{muted}) {
 		next unless (defined $config{"attackComboSlot_$i"});
@@ -727,6 +736,10 @@ sub main {
 		next unless ((!$config{"attackComboSlot_${i}_monsters"} || existsInList($config{"attackComboSlot_${i}_monsters"}, $target->{name}) || existsInList($config{"attackComboSlot_${i}_monsters"}, $target->{nameID})));
 		next unless ((!$config{"attackComboSlot_${i}_notMonsters"} || !(existsInList($config{"attackComboSlot_${i}_notMonsters"}, $target->{name}) || existsInList($config{"attackComboSlot_${i}_notMonsters"}, $target->{nameID}))));
 		next unless (checkMonsterCondition("attackComboSlot_${i}_target", $target));
+		if (shouldDeferSkill("attackComboSlot_$i", $target)) {
+			$deferredSkill = 1;
+			next;
+		}
 
 		$args->{attackComboSlot_uses}{$i}++;
 		debug TF("[Attack] [Combo] %s, target %s, last_skill_used %s expired at combo check (%s).\n", $char, , $target, $char->{last_skill_used}, $config{"attackComboSlot_$i"}), 'ai_attack' if Log::debugEnabled('ai_attack', 1);
@@ -766,6 +779,7 @@ sub main {
 			$args->{attackMethod}{maxDistance} = 1;
 		}
 
+		my ($skillSlot, $cooldownSlot);
 		$i = 0;
 		while (exists $config{"attackSkillSlot_$i"} && !$char->{muted}) {
 			next unless (defined $config{"attackSkillSlot_$i"});
@@ -783,14 +797,28 @@ sub main {
 			next unless ((!$config{"attackSkillSlot_$i"."_notMonsters"} || !(existsInList($config{"attackSkillSlot_$i"."_notMonsters"}, $target->{'name'}) ||existsInList($config{"attackSkillSlot_$i"."_notMonsters"}, $target->{nameID}))));
 			next unless ((!$config{"attackSkillSlot_$i"."_previousDamage"} || inRange($target->{dmgTo}, $config{"attackSkillSlot_$i"."_previousDamage"})));
 			next unless (checkMonsterCondition("attackSkillSlot_${i}_target", $target));
+			if (shouldDeferSkill("attackSkillSlot_$i", $target)) {
+				$deferredSkill = 1;
+				next;
+			}
 
-			$args->{attackMethod}{type} = "skill";
-			$args->{attackMethod}{skillSlot} = $i;
-			$args->{attackMethod}{distance} = $config{"attackSkillSlot_$i"."_dist"};
-			$args->{attackMethod}{maxDistance} = $config{"attackSkillSlot_$i"."_maxDist"} || $config{"attackSkillSlot_$i"."_dist"};
+			if (Misc::skillOnCooldown($skill)) {
+				$cooldownSlot = $i unless (defined $cooldownSlot);
+				next;
+			}
+
+			$skillSlot = $i;
 			last;
 		} continue {
 			$i++;
+		}
+
+		$skillSlot = $cooldownSlot if (!defined $skillSlot && !$args->{attackMethod}{type});
+		if (defined $skillSlot) {
+			$args->{attackMethod}{type} = "skill";
+			$args->{attackMethod}{skillSlot} = $skillSlot;
+			$args->{attackMethod}{distance} = $config{"attackSkillSlot_${skillSlot}_dist"};
+			$args->{attackMethod}{maxDistance} = $config{"attackSkillSlot_${skillSlot}_maxDist"} || $config{"attackSkillSlot_${skillSlot}_dist"};
 		}
 	}
 
@@ -920,6 +948,11 @@ sub main {
 		} else {
 			$failed_runFromTarget = 1;
 		}
+	}
+
+	if (!$found_action && $canAttack == -2 && $deferredSkill) {
+		delete $args->{ai_attack_failed_give_up}{time} if $args->{ai_attack_failed_give_up};
+		$found_action = 1;
 	}
 
 	# Second defensive option: if we currently have no valid attack method at
@@ -1140,6 +1173,7 @@ sub main {
 				"attackSkill",
 				$config{"attackSkillSlot_${slot}_isStartSkill"} ? 1 : 0,
 			);
+			AI::args()->{usesMonsterID} = $ID if (AI::action() eq 'skill_use');
 			debug "[attackSkillSlot] Auto-skill on target $target ($realMonsterPos->{x} $realMonsterPos->{y}) ($realMonsterDist blocks away); we're at ($realMyPos->{x} $realMyPos->{y}): ".qq~$config{"attackSkillSlot_$slot"} (lvl $skill_lvl)\n~, "ai_attack";
 			# TODO: We sould probably add a runFromTarget_inAdvance logic here also, we could want to kite using skills, but only instant cast ones like double strafe I believe
 

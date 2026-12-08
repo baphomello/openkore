@@ -28,7 +28,7 @@ package Interface::Wx;
 # Note: some wx constants are defined by Wx::Event only if corresponding events are imported
 
 BEGIN {
-	require Wx::Perl::Packager if ($^O eq 'MSWin32');
+	require Wx::Perl::Packager if ($^O eq 'MSWin32' && defined $ENV{INTERPRETER} && !$ENV{PAR_PROGNAME});
 }
 
 use strict;
@@ -55,6 +55,7 @@ use Modules;
 use Field;
 use I18N qw/bytesToString/;
 
+use Interface::Wx::Utils qw(wxFilePath);
 use Interface::Wx::Dock;
 use Interface::Wx::MapViewer;
 use Interface::Wx::LogView;
@@ -145,7 +146,7 @@ sub OnInit {
 
 	{
 		my $icon = [$0 =~ m{^(.*?)((\w|\.)*)$}]->[0] . 'src/build/openkore.ico';
-		$self->{frame}->SetIcon(new Wx::Icon($icon, wxBITMAP_TYPE_ANY)) if -f $icon;
+		$self->{frame}->SetIcon(new Wx::Icon(wxFilePath($icon), wxBITMAP_TYPE_ANY)) if -f $icon;
 	}
 
 	return 1;

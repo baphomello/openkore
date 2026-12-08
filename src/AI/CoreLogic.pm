@@ -22,6 +22,7 @@ use Time::HiRes qw(time);
 use Carp::Assert;
 use IO::Socket;
 use Text::ParseWords;
+use Scalar::Util qw(refaddr);
 use utf8;
 
 use Globals;
@@ -117,6 +118,8 @@ sub iterate {
 	$char->processTask("route", onError => sub {
 		my ($task, $error) = @_;
 		AI::Attack::note_approach_route_failure($task, $error);
+		$ai_v{lockMap_routeFailed} = { time => time, map => $field->baseName, lockMap => $config{lockMap} }
+			if $task->{isToLockMap} && $task->isa('Task::MapRoute') && $error->{code} == Task::MapRoute::CANNOT_CALCULATE_ROUTE();
 		if (!($task->isa('Task::MapRoute') && $error->{code} == Task::MapRoute::TOO_MUCH_TIME())
 		 && !($task->isa('Task::Route') && $error->{code} == Task::Route::TOO_MUCH_TIME())) {
 			error("$error->{message}\n");
@@ -517,7 +520,10 @@ sub processDrop {
 		my $item = AI::args()->{'items'}[0];
 		my $amount = AI::args()->{max};
 
-		drop($item, $amount);
+		my $selectedItems = AI::args()->{selectedItems};
+		my $current = $selectedItems && $selectedItems->[0] && $char->inventory->get($item);
+		drop($item, $amount) if !$selectedItems || ($current && refaddr($current) == refaddr($selectedItems->[0]));
+		shift @{$selectedItems} if $selectedItems;
 		shift @{AI::args()->{items}};
 		AI::args()->{time} = time;
 		AI::dequeue() if (@{AI::args()->{'items'}} <= 0);
@@ -946,6 +952,14 @@ sub processSkillUse {
 
 			# Use skill if we haven't done so yet
 			} elsif (!$args->{skill_used}) {
+				if (!($char->{permitSkill} && $char->{permitSkill}->getHandle() eq $args->{skillHandle})
+				  && grep { $char->{statuses}{$_} && $char->{statuses}{$_}{tick} } 'EFST_POSTDELAY', "$args->{skillHandle}_DELAY") {
+					if (timeOut($args->{giveup})) {
+						AI::dequeue();
+						${$args->{ret}} = 'timeout' if ($args->{ret});
+					}
+					last SKILL_USE;
+				}
 				if ($char->{last_skill_used_is_continuous}) {
 					message T("Stoping rolling\n");
 					$messageSender->sendStopSkillUse($char->{last_continuous_skill_used});
@@ -999,6 +1013,8 @@ sub processSkillUse {
 			} elsif (timeOut($args->{minCastTime})) {
 				if ($args->{skill_use_last} != $char->{skills}{$args->{skillHandle}}{time_used}) {
 					AI::dequeue();
+					my $monster = defined $args->{usesMonsterID} && $monstersList->getByID($args->{usesMonsterID});
+					$monster->{skillUses}{$args->{skillHandle}}++ if $monster;
 					${$args->{ret}} = 'ok' if ($args->{ret});
 
 				} elsif ($char->{cast_cancelled} > $char->{time_cast}) {
@@ -1277,7 +1293,7 @@ sub processTransferItems {
 	return if AI::action() ne 'transferItems';
 	return if !timeOut( AI::args() );
 
-	{
+	TRANSFER: {
 		my $row = shift @{ AI::args()->{items} };
 		last if !$row;
 		redo if !$row->{source} || !$row->{target} || !$row->{item};
@@ -1308,7 +1324,7 @@ sub processTransferItems {
 			next if $list->isReady;
 			#name can be storage, inventory or cart
 			error TF( "Your %s is not available. Unable to transfer item '%s'.\n", $name, $row->{item} );
-			redo;
+			redo TRANSFER;
 		}
 
 		# Verify that the item is still in the source list and has not changed.
@@ -1319,22 +1335,19 @@ sub processTransferItems {
 			redo;
 		}
 
+		my $amount = min( $item->{amount}, $row->{amount} || $item->{amount} );
 		#verify if we can carry the amount of item
 		#if you're sending to storage, doesn't need to check weight
 		#if there is no information about weight, there's no point in check
-		if ($row->{target} ne 'storage' && $item->weight() && $config{itemsCheckWeight}) {
-			my $freeWeight;
-			if ($row->{target} eq 'inventory') {
-				$freeWeight = int ($char->{weight_max} - $char->{weight});
-			} else { #if target not inventory, then is cart!
-				$freeWeight = int ($char->cart->{weight_max} - $char->cart->{weight});
-			}
-			my $weightNeeded = min( $item->{amount}, $row->{amount} || $item->{amount} ) * ($item->weight()/10);
-
-			if ($weightNeeded > $freeWeight) {
-				#need to low down the amount
-				$row->{amount} = $freeWeight / ( $item->weight()/10 );
-				warning TF("Amount of %s is more than you can carry, getting the maximum possible (%d)\n", $row->{item}, $row->{amount});
+		if ($row->{target} ne 'storage' && $config{itemsCheckWeight} && (my $itemWeight = $item->weight())) {
+			my $carrier = $row->{target} eq 'inventory' ? $char : $target;
+			if ($carrier->{weight_max} && defined $carrier->{weight}) {
+				my $freeWeight = int($carrier->{weight_max} - $carrier->{weight});
+				if ($amount * ($itemWeight / 10) > $freeWeight) {
+					$amount = max(0, int($freeWeight / ($itemWeight / 10)));
+					warning TF("Amount of %s is more than you can carry, getting the maximum possible (%d)\n", $row->{item}, $amount);
+					redo unless $amount;
+				}
 			}
 		}
 
@@ -1346,7 +1359,7 @@ sub processTransferItems {
 		my $target_item = $target->getByName( $row->{item}->{name} );
 		my $stack_limit = $target->item_max_stack( $row->{item}->{nameID} );
 
-		my $amount = min($stack_limit, min( $item->{amount}, $row->{amount} || $item->{amount} ));
+		$amount = min($stack_limit, $amount);
 		if ( $stack_limit - $amount < 0 || $target_item->{amount} - $stack_limit == 0) {
 			error TF("Unable to add %s to %s. You can't stack over %s of this item\n", $item->name, $row->{target}, $stack_limit);
 			redo;
@@ -1373,9 +1386,11 @@ sub processCartAdd {
 	if (AI::action() eq "cartAdd" && timeOut(AI::args())) {
 		my $item = AI::args()->{items}[0];
 		my $invItem = $char->inventory->get($item->{index});
-		if ($invItem) {
+		my $selectedItems = AI::args()->{selectedItems};
+		if ($invItem && (!$selectedItems || ($selectedItems->[0] && refaddr($invItem) == refaddr($selectedItems->[0])))) {
 			$messageSender->sendCartAdd($invItem->{ID}, min($invItem->{amount}, $item->{amount} || $invItem->{amount}));
 		}
+		shift @{$selectedItems} if $selectedItems;
 		shift @{AI::args()->{items}};
 		AI::args()->{time} = time;
 		AI::dequeue() if (@{AI::args()->{items}} <= 0);
@@ -1389,9 +1404,11 @@ sub processCartGet {
 		my $item = AI::args()->{items}[0];
 		my $amount = $item->{amount};
 		my $cartItem = $char->cart->get($item->{index});
-		if ($cartItem) {
+		my $selectedItems = AI::args()->{selectedItems};
+		if ($cartItem && (!$selectedItems || ($selectedItems->[0] && refaddr($cartItem) == refaddr($selectedItems->[0])))) {
 			$messageSender->sendCartGet($cartItem->{ID}, min($cartItem->{amount}, $item->{amount} || $cartItem->{amount}));
 		}
+		shift @{$selectedItems} if $selectedItems;
 		shift @{AI::args()->{items}};
 		AI::args()->{time} = time;
 		AI::dequeue() if (@{AI::args()->{items}} <= 0);
@@ -1410,12 +1427,14 @@ sub processAutoMakeArrow {
 			next if (!$item);
 			if ($arrowcraft_items{lc($item->{name})}) {
 				$messageSender->sendArrowCraft($item->{nameID});
+				$char->{selected_craft} = 1;
 				debug "Making item\n", "ai_makeItem";
 				$nMake++;
 				last;
 			}
 		}
 		$messageSender->sendArrowCraft(-1) if ($nMake == 0 && $max > 0);
+		undef @arrowCraftID;
 		if ($nMake == 0 && !$useArrowCraft){
 			for my $item (@{$char->inventory}) {
 				if ($arrowcraft_items{lc($item->{name})}) {
@@ -1793,29 +1812,26 @@ sub processAutoStorage {
 						$item{amount_get} = ($item{storage}{amount} >= $item{amount_needed})? $item{amount_needed} : $item{storage}{amount};
 					}
 
+					if (my $last = $args->{getAuto_lastWithdrawal}) {
+						my ($index, $lastItem, $lastAmount) = @$last;
+						$args->{retry} = 0 if $index != $args->{index} || $lastItem->{amount} < $lastAmount;
+					}
+
 					# Try at most 3 times to get the item
 					if (($item{amount_get} > 0) && ($args->{retry} < 3)) {
-
+						my $amount = min($item{amount_get}, $storeItem->{amount});
 						my $batchSize = $config{"getAuto_$args->{index}"."_batchSize"};
 
 						if ($batchSize && $batchSize < $item{amount_get}) {
-
-							my $remaining = $item{amount_get} - $batchSize;
-							$item{amount_get} = $batchSize;
-
-							# Last loop attempted to get batchSize of item and succeeded
-							if ($args->{getAuto_batchSize_remaining} && $args->{getAuto_batchSize_remaining} != $remaining) {
-								$args->{retry} = 0;
-							}
-
-							$args->{getAuto_batchSize_remaining} = $remaining;
-
-							message TF("Attempt to get %s (batchSize) x %s from storage, retry: %s, remaining %s\n", $item{amount_get}, $item{name}, $ai_seq_args[0]{retry}, $args->{getAuto_batchSize_remaining}), "storage", 1;
+							$amount = min($amount, $batchSize);
+							my $remaining = $item{amount_get} - $amount;
+							message TF("Attempt to get %s (batchSize) x %s from storage, retry: %s, remaining %s\n", $amount, $item{name}, $ai_seq_args[0]{retry}, $remaining), "storage", 1;
 						} else {
-							message TF("Attempt to get %s x %s from storage, retry: %s\n", $item{amount_get}, $item{name}, $ai_seq_args[0]{retry}), "storage", 1;
+							message TF("Attempt to get %s x %s from storage, retry: %s\n", $amount, $item{name}, $ai_seq_args[0]{retry}), "storage", 1;
 						}
 
-						$messageSender->sendStorageGet($storeItem->{ID}, $item{amount_get});
+						$args->{getAuto_lastWithdrawal} = [$args->{index}, $storeItem, $storeItem->{amount}];
+						$messageSender->sendStorageGet($storeItem->{ID}, $amount);
 						$timeout{ai_storageAuto}{time} = time;
 						$args->{retry}++;
 						return;
@@ -1852,7 +1868,7 @@ sub processAutoStorage {
 					# We got the item, or we tried 3 times to get it, but failed.
 					# Increment index and process the next item.
 					$args->{index}++;
-					$args->{getAuto_batchSize_remaining} = 0;
+					delete $args->{getAuto_lastWithdrawal};
 					$args->{retry} = 0;
 				}
 				Misc::checkValidity("AutoStorage part 4");
@@ -2343,6 +2359,8 @@ sub processAutoCart {
 		if (timeOut($AI::Timeouts::autoCart, $timeout) && $char->cartActive) {
 			my @addItems;
 			my @getItems;
+			my %invAmounts;
+			$invAmounts{lc $_->{name}} += $_->{amount} for @{$char->inventory};
 			my $max;
 
 			if ($char->cart->{weight_max} && $char->cart->{weight} < $char->cart->{weight_max}) {
@@ -2350,10 +2368,12 @@ sub processAutoCart {
 					next if ($invItem->{broken} && $invItem->{type} == 7); # dont auto-cart add pet eggs in use
 					next if ($invItem->{equipped});
 					my $control = items_control($invItem->{name}, $invItem->{nameID});
-					if ($control->{cart_add} && $invItem->{amount} > $control->{keep}) {
+					my $name = lc $invItem->{name};
+					if ($control->{cart_add} && $invAmounts{$name} > $control->{keep}) {
 						my %obj;
 						$obj{index} = $invItem->{binID};
-						$obj{amount} = $invItem->{amount} - $control->{keep};
+						$obj{amount} = min($invItem->{amount}, $invAmounts{$name} - $control->{keep});
+						$invAmounts{$name} -= $obj{amount};
 						push @addItems, \%obj;
 						debug "Scheduling $invItem->{name} ($invItem->{binID}) x $obj{amount} for adding to cart\n", "ai_autoCart";
 					}
@@ -2365,13 +2385,9 @@ sub processAutoCart {
 				my $control = items_control($cartItem->{name}, $cartItem->{nameID});
 				next unless ($control->{cart_get});
 
-				my $invItem = $char->inventory->getByName($cartItem->{name});
-				my $amount;
-				if (!$invItem) {
-					$amount = $control->{keep};
-				} elsif ($invItem->{amount} < $control->{keep}) {
-					$amount = $control->{keep} - $invItem->{amount};
-				}
+				my $name = lc $cartItem->{name};
+				$invAmounts{$name} = $char->inventory->sumByName($name) unless exists $invAmounts{$name};
+				my $amount = $control->{keep} - $invAmounts{$name};
 				if ($amount > $cartItem->{amount}) {
 					$amount = $cartItem->{amount};
 				}
@@ -2380,6 +2396,7 @@ sub processAutoCart {
 					$obj{index} = $cartItem->{binID};
 					$obj{amount} = $amount;
 					push @getItems, \%obj;
+					$invAmounts{$name} += $amount;
 					debug "Scheduling $cartItem->{name} ($cartItem->{ID}) x $obj{amount} for getting from cart\n", "ai_autoCart";
 				}
 			}
@@ -2405,6 +2422,9 @@ sub processLockMap {
 			my %args;
 			Plugins::callHook('AI/lockMap', \%args);
 			unless ($args{'return'}) {
+				my $failed = $ai_v{lockMap_routeFailed};
+				return if $failed && $failed->{map} eq $field->baseName && $failed->{lockMap} eq $config{lockMap}
+					&& !timeOut($failed->{time}, $timeout{ai_lockMap_retry}{timeout} || 10);
 				my ($cell, $i);
 				if ($config{'lockMap_x'} || $config{'lockMap_y'}) {
 					eval {
@@ -2518,7 +2538,12 @@ sub processRandomWalk {
 		Plugins::callHook('ai_processRandomWalk' => \%plugin_args);
 		return if ($plugin_args{return});
 
-		my $cell = get_lockMap_cell();
+		require Task::Route;
+		my $cell;
+		for (1..($config{route_randomWalk_maxTries} || 10)) {
+			$cell = get_lockMap_cell();
+			last if !defined $cell || $config{route_randomWalk} != 2 || Task::Route->getRoute(undef, $field, $char->{pos_to}, $cell, 0);
+		}
 
 		if (!defined $cell) {
 			error T("Invalid coordinates specified for randomWalk (coordinates are unwalkable); randomWalk disabled\n");
@@ -2620,7 +2645,14 @@ sub start_follow {
 		return 1;
 	}
 
-	$char->move(@{$master_pos_to}{qw(x y)});
+	my $move_to = $master_pos_to;
+	if ($route_args{distFromGoal}) {
+		my ($stop) = grep { blockDistance($_, $master_pos_to) <= $route_args{distFromGoal} } @{get_solution($field, $char->{pos_to}, $master_pos_to)};
+		$move_to = $stop if $stop;
+	}
+	return 1 if ($move_to->{x} == $char->{pos_to}{x} && $move_to->{y} == $char->{pos_to}{y});
+
+	$char->move(@{$move_to}{qw(x y)});
 	if (AI::action() eq 'move' && AI::args()) {
 		AI::args()->{isFollow} = 1;
 		AI::args()->{masterLastMap} = $master_map if defined $master_map && $master_map ne '';
@@ -3110,17 +3142,17 @@ sub processAutoSkillUse {
 		if ($config{useSelf_skill_smartHeal} && $self_skill{ID} eq "AL_HEAL" && !$config{$self_skill{prefix}."_noSmartHeal"}) {
 			my $smartHeal_lv = 1;
 			my $hp_diff = $char->{hp_max} - $char->{hp};
-			my $meditatioBonus = 1;
-			$meditatioBonus = 1 + int(($char->{skills}{HP_MEDITATIO}{lv} * 2) / 100) if ($char->{skills}{HP_MEDITATIO});
+			my $meditatioBonus = 0;
+			$meditatioBonus = $char->{skills}{HP_MEDITATIO}{lv} * 2 if ($char->{skills}{HP_MEDITATIO});
 			for (my $i = 1; $i <= $char->{skills}{$self_skill{ID}}{lv}; $i++) {
 				my ($sp_req, $amount);
 
 				$smartHeal_lv = $i;
 				$sp_req = 10 + ($i * 3);
 				if ($config{useSelf_skill_smartHeal} == 2) {
-					$amount = (int(($char->{lv} + $char->{int} + $char->{'int_bonus'}) / 5) * 30) * ($i / 10) * (1 + $meditatioBonus) + ($char->{'attack_magic_min'});
+					$amount = (int(($char->{lv} + $char->{int} + $char->{'int_bonus'}) / 5) * 30) * ($i / 10) * (100 + $meditatioBonus) / 100 + ($char->{'attack_magic_min'});
 				} else {
-					$amount = (int(($char->{lv} + $char->{int}) / 8) * (4 + $i * 8)) * $meditatioBonus;
+					$amount = (int(($char->{lv} + $char->{int}) / 8) * (4 + $i * 8)) * (100 + $meditatioBonus) / 100;
 				}
 				if ($char->{sp} < $sp_req) {
 					$smartHeal_lv--;
@@ -3235,14 +3267,15 @@ sub processPartySkillUse {
 		if ($config{useSelf_skill_smartHeal} && $party_skill{ID} eq "AL_HEAL" && !$config{$party_skill{prefix}."_noSmartHeal"}) {
 			my $smartHeal_lv = 1;
 			my $hp_diff;
-			my $modifier = 1 + int(($char->{skills}{HP_MEDITATIO}{lv} * 2) / 100);
+			my $meditatioBonus = $char->{skills}{HP_MEDITATIO}{lv} * 2;
+			my $isMercenary;
 
 			if ($char->{party}{joined} && $char->{party}{users}{$party_skill{targetID}} && $char->{party}{users}{$party_skill{targetID}}{hp}) {
 				$hp_diff = $char->{party}{users}{$party_skill{targetID}}{hp_max} - $char->{party}{users}{$party_skill{targetID}}{hp};
 
 			} elsif ($char->has_mercenary && $party_skill{targetID} eq $char->{mercenary}{ID} && $char->{mercenary}{hp} && $char->{mercenary}{hp_max}) {
 				$hp_diff = $char->{mercenary}{hp_max} - $char->{mercenary}{hp};
-				$modifier /= 2;
+				$isMercenary = 1;
 
 			} else {
 				if ($players{$party_skill{targetID}}) {
@@ -3255,9 +3288,12 @@ sub processPartySkillUse {
 				$smartHeal_lv = $i;
 				$sp_req = 10 + ($i * 3);
 				if ($config{useSelf_skill_smartHeal} == 2) {
-					$amount = (int(($char->{lv} + $char->{int} + $char->{'int_bonus'}) / 5) * 30) * ($i / 10) * (1 + $modifier) + ($char->{'attack_magic_min'});
+					$amount = (int(($char->{lv} + $char->{int} + $char->{'int_bonus'}) / 5) * 30) * ($i / 10);
+					$amount = int($amount / 2) if $isMercenary;
+					$amount = $amount * (100 + $meditatioBonus) / 100 + $char->{'attack_magic_min'};
 				} else {
-					$amount = (int(($char->{lv} + $char->{int}) / 8) * (4 + $i * 8)) * $modifier;
+					$amount = (int(($char->{lv} + $char->{int}) / 8) * (4 + $i * 8)) * (100 + $meditatioBonus) / 100;
+					$amount = int($amount / 2) if $isMercenary;
 				}
 				if ($char->{sp} < $sp_req) {
 					$smartHeal_lv--;
@@ -3310,6 +3346,7 @@ sub processMonsterSkillUse {
 					# FIXME: $skill->getOwner (homun, merc) instead of $char?
 					my $target = $config{"${prefix}_isSelfSkill"} ? $char : $monster;
 					ai_skillUse2($skill, $lvl, $maxCastTime, $minCastTime, $target, $prefix);
+					AI::args()->{usesMonsterID} = $monsterID if (AI::action() eq 'skill_use');
 					$ai_v{$prefix . "_time"} = time;
 					$ai_v{$prefix . "_target_time"}{$monsterID} = time;
 					last;
@@ -3389,7 +3426,7 @@ sub processAutoAttack {
 
 	return if (AI::inQueue("attack"));
 	
-	if (AI::isIdle() || AI::is(qw/route follow sitAuto take items_gather items_take/)
+	if ((AI::isIdle() || AI::is(qw/route follow sitAuto take items_gather items_take/))
 	     # Don't auto-attack monsters while taking loot, and itemsTake/GatherAuto >= 2
 	  && !($config{'itemsTakeAuto'} >= 2 && AI::inQueue("take", "items_take"))
 	  && !($config{'itemsGatherAuto'} >= 2 && AI::inQueue("take", "items_gather"))
@@ -3626,8 +3663,10 @@ sub processItemsAutoGather {
 		my $bestItem;
 		my $smallestDist;
 		my $myPos = calcPosFromPathfinding($field, $char);
-		my $minPlayerDist = $config{itemsGatherAutoMinPlayerDistance} || 6;
-		my $minPortalDist = $config{itemsGatherAutoMinPortalDistance} || 5;
+		my $minPlayerDist = $config{itemsGatherAutoMinPlayerDistance} // '';
+		$minPlayerDist = 6 if $minPlayerDist eq '';
+		my $minPortalDist = $config{itemsGatherAutoMinPortalDistance} // '';
+		$minPortalDist = 5 if $minPortalDist eq '';
 
 		foreach (@itemsID) {
 			next unless $_;
@@ -3671,7 +3710,8 @@ sub processItemsGather {
 
 	} elsif (AI::action() eq "items_gather") {
 		my $ID = AI::args()->{ID};
-		my $minPlayerDist = $config{itemsGatherAutoMinPlayerDistance} || 6;
+		my $minPlayerDist = $config{itemsGatherAutoMinPlayerDistance} // '';
+		$minPlayerDist = 6 if $minPlayerDist eq '';
 
 		if (positionNearPlayer($items{$ID}{pos}, $minPlayerDist)) {
 			message TF("Failed to gather %s (%s) : No looting! (player near)\n", $items{$ID}{name}, $items{$ID}{binID}), undef, 1;
@@ -3708,7 +3748,7 @@ sub processItemsGather {
 
 ##### AUTO-TELEPORT #####
 sub processAutoTeleport {
-	return if (AI::inQueue("NPC"));
+	return if ($char->{dead} || AI::inQueue("NPC"));
 	if (defined(my $index = AI::findAction('teleport'))) {
 		my $task = AI::args($index);
 		return unless UNIVERSAL::isa($task, 'Task::Teleport::Random') && !$task->{flee};
@@ -3788,7 +3828,6 @@ sub processAutoTeleport {
 		foreach (@monstersID) {
 			next unless $_;
 			my $teleAuto = mon_control($monsters{$_}{name},$monsters{$_}{nameID})->{teleport_auto};
-			# TODO: check for dead should actually be for the whole autoteleport logic
 			if ($teleAuto == 1 && !$char->{dead}) {
 				message TF("Teleporting to avoid %s\n", $monsters{$_}{name}), "teleport";
 				$ai_v{temp}{clear_aiQueue} = 1;
@@ -3955,7 +3994,7 @@ sub processAutoBuyerShopOpen {
 	}
 
 	if ($config{'buyerShopAuto_open'} && AI::isIdle() && $net->getState() == Network::IN_GAME && !$char->{sitting} && timeOut($timeout{ai_shop}) && timeOut($timeout{ai_buyer_shopCheck}) && !$buyershopstarted
-		&& $field->baseName eq $config{'lockMap'} && !$taskManager->countTasksByName('openShop')) {
+		&& $char->{zeny} > 0 && $field->baseName eq $config{'lockMap'} && !$taskManager->countTasksByName('openShop')) {
 		if (!$char->{skills}{ALL_BUYING_STORE}{lv}) {
 			my $item = $char->inventory->getByNameID(12548);
 			if (!$item) {
@@ -3989,7 +4028,7 @@ sub repairAutoBrokenItems {
 
     my @broken;
     for my $item (@{$char->inventory}) {
-        next unless $item->{broken};
+        next unless $item->{broken} && $item->{type_equip};
         my $name = itemNameSimple($item->{nameID});
         next if ($config{'repairAuto_list'}
                 && !existsInList($config{'repairAuto_list'}, $name)
@@ -4195,7 +4234,9 @@ sub processRepairAuto {
         foreach my $repairListItem (@{$repairList}) {
             next if (!$repairListItem);
             $name = itemNameSimple($repairListItem->{nameID});
-            if (existsInList($config{'repairAuto_list'}, $name) || !$config{'repairAuto_list'}) {
+            if (!$config{'repairAuto_list'}
+                    || existsInList($config{'repairAuto_list'}, $name)
+                    || existsInList($config{'repairAuto_list'}, $repairListItem->{nameID})) {
                 $messageSender->sendRepairItem($repairListItem);
                 if (defined(my $repairIndex = AI::findAction("repairAuto"))) {
                     my $args = AI::args($repairIndex);
@@ -4223,8 +4264,8 @@ sub processSendIgnoreAll {
 }
 
 sub processFeed {
-	if ($config{pet_autoFeed} && timeOut($timeout{ai_petFeed}) && %pet && $pet{hungry} && ($pet{hungry} <= $config{pet_hunger} || $pet{hungry} <= $config{pet_return})) {
-		if ($pet{hungry} <= $config{pet_return} && %pet && $pet{hungry}) {
+	if ($config{pet_autoFeed} && timeOut($timeout{ai_petFeed}) && defined $pet{hungry} && ($pet{hungry} <= $config{pet_hunger} || $pet{hungry} <= $config{pet_return})) {
+		if ($pet{hungry} <= $config{pet_return}) {
 			message TF("Pet hunger reaches the return value.\n");
 			$messageSender->sendPetMenu(3);
 			undef %pet; # todo: instead undef %pet when the actor (our pet) dissapears, this is safer (xkore)
@@ -4294,7 +4335,7 @@ sub processPartyShareAuto {
 		if (
 			   ($config{partyAutoShare} || $config{partyAutoShareItem} || $config{partyAutoShareItemDiv})
 			&& $char->{party}{joined}
-			&& ($char->{party}{share} ne $config{partyAutoShare} || $char->{party}{itemPickup} ne $config{partyAutoShareItem} || $char->{party}{itemDivision} ne $config{partyAutoShareItemDiv})
+			&& ($char->{party}{share} != $config{partyAutoShare} || $char->{party}{itemPickup} != $config{partyAutoShareItem} || $char->{party}{itemDivision} != $config{partyAutoShareItemDiv})
 		) {
 			$messageSender->sendPartyOption($config{partyAutoShare}, $config{partyAutoShareItem}, $config{partyAutoShareItemDiv});
 			$char->{party}{shareTimes}++;

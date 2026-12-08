@@ -28,13 +28,12 @@ use Data::Dumper;
 use Compress::Zlib;
 use base qw(Exporter);
 use utf8;
-use Math::Trig;
 
 use Globals;
 use Log qw(message warning error debug);
 use Plugins;
 use FileParsers;
-use Settings;
+use Settings qw(%sys);
 use Utils;
 use Utils::Assert;
 use Skill;
@@ -2300,7 +2299,6 @@ sub dealAddItem {
 	my ($item, $amount) = @_;
 
 	$messageSender->sendDealAddItem($item->{ID}, $amount);
-	$currentDeal{lastItemAmount} = $amount;
 }
 
 ##
@@ -3955,7 +3953,7 @@ sub setSkillUseTimer {
 	}
 
 	# increment monsterSkill maxUses counter
-	if (defined $targetID) {
+	if (defined $targetID && $skill->getOwnerType != Skill::OWNER_CHAR) {
 		my $actor = Actor::get($targetID);
 		$actor->{skillUses}{$skill->getHandle()}++;
 	}
@@ -4837,6 +4835,14 @@ sub isSafeActorQuery {
 #######################################
 #######################################
 
+sub formatDamage {
+	my ($damage) = @_;
+	return $damage unless $sys{abbreviateDamage};
+	return sprintf('%.1fM', $damage / 1_000_000) if abs($damage) >= 999_950;
+	return sprintf('%.1fK', $damage / 1_000) if abs($damage) >= 1_000;
+	return $damage;
+}
+
 ##
 # String attack_string(Actor source, Actor target, int damage, int delay)
 #
@@ -4878,7 +4884,7 @@ sub skillUse_string {
 		($level != 65535 && $level != 4294967295) ? ' ' . TF("(Lv: %s)", $level) : '',
 		T('on'),
 		$target->nameString($source),
-		($damage != -30000) ? ' ' . TF("(Dmg: %s)", $damage || T('Miss')) : '',
+		($damage != -30000) ? ' ' . TF("(Dmg: %s)", formatDamage($damage) || T('Miss')) : '',
 		($delay) ? ' ' . TF("(Delay: %sms)", $delay) : '');
 }
 
@@ -5252,13 +5258,13 @@ sub compilePortals {
 	# Calculate LOS values from each spawn point per map to other portals on same map
 	foreach my $map (sort keys %mapSpawns) {
 		($map, undef) = Field::nameToBaseName(undef, $map); # Hack to clean up InstanceID
-		message TF("Processing map %s...\n", $map), "system" unless $checkOnly;
 		foreach my $spawn (keys %{$mapSpawns{$map}}) {
 			foreach my $portal (keys %{$mapPortals{$map}}) {
 				next if $spawn eq $portal;
 				next if $portals_los{$spawn}{$portal} ne '';
 				return 1 if $checkOnly;
 				if ((!$field || $field->baseName ne $map) && !$missingMap{$map}) {
+					message TF("Processing map %s...\n", $map), "system";
 					eval {
 						$field = new Field(name => $map);
 					};
@@ -5527,6 +5533,14 @@ sub getEquippedItemSlot {
 	return $char->{equipment}{$slot};
 }
 
+sub skillOnCooldown {
+	my ($skill) = @_;
+	my $handle = $skill->getHandle or return 0;
+	my $cooldown = $char->{statuses}{$handle . '_DELAY'};
+	return 0 unless ($cooldown && $cooldown->{tick});
+	return !($char->{permitSkill} && $char->{permitSkill}->getHandle eq $handle);
+}
+
 sub checkSelfCondition {
 	my ($prefix, $ai_state) = @_;
 	return 0 if (!$prefix);
@@ -5704,6 +5718,7 @@ sub checkSelfCondition {
 	# check skill use SP if this is a 'use skill' condition
 	if ($prefix =~ /skill|attackComboSlot/i) {
 		my $skill = Skill->new(auto => $config{$prefix});
+		return 0 if ($prefix !~ /^attackSkillSlot_/ && skillOnCooldown($skill));
 		if ($char->checkSkillOwnership ($skill)) {
 			return 0 unless ($char->getSkillLevel($skill)
 							|| $config{$prefix."_equip_leftAccessory"}
