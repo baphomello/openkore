@@ -53,6 +53,8 @@ is($servers{'ROza'}{serverType}, 'ROza', 'canonical server entry uses ROza profi
 is($servers{'PoringPedia - Zero Americas (XKore)'}{serverType}, 'ZeroAmericas', 'legacy server entry remains usable');
 is($servers{'ROza'}{addTableFolders}, $servers{'PoringPedia - Zero Americas (XKore)'}{addTableFolders}, 'both entries use the same receive table');
 my @oldFolders = Settings::getTablesFolders();
+my $oldMaster = $Globals::masterServer;
+my $oldSender = $Globals::messageSender;
 for my $entry ('ROza', 'PoringPedia - Zero Americas (XKore)') {
 	Settings::setTablesFolders("$RealBin/../../tables");
 	Settings::addTablesFolders($servers{$entry}{addTableFolders});
@@ -60,7 +62,14 @@ for my $entry ('ROza', 'PoringPedia - Zero Americas (XKore)') {
 	like(Settings::getTableFilename('quests.txt'), qr{[\\/]kRO[\\/]Zero[\\/]quests\.txt\z}, "$entry falls back to the Zero table");
 	like(Settings::getTableFilename('itemsdescriptions.txt'), qr{[\\/]kRO[\\/]itemsdescriptions\.txt\z}, "$entry falls back to the kRO table");
 	ok(!defined Settings::getTableFilename('roza-table-that-does-not-exist.txt'), "$entry leaves missing tables unresolved");
+	$Globals::masterServer = $servers{$entry};
+	$Globals::messageSender = Network::Send->create(undef, $servers{$entry}{serverType});
+	is($Globals::messageSender->{packet_lut}{map_login}, '07EC', "$entry loads the inherited map-login mapping");
+	my $network = bless {}, 'Network::XKore';
+	ok($network->isZeroAmericasMapLogin(pack('v', 0x0436)), "$entry recognizes the native map-login fallback");
 }
+$Globals::masterServer = $oldMaster;
+$Globals::messageSender = $oldSender;
 Settings::setTablesFolders(@oldFolders);
 
 Plugins::load("$RealBin/../../plugins/zeroAmericasXKore/zeroAmericasXKore.pl");
