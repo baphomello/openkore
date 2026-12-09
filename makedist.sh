@@ -5,6 +5,7 @@ PACKAGE=openkore
 VERSION=`date +"%Y-%m-%d"`
 
 DIRS=(.
+	plugins/LATAMTranslate
 	src
 	src/Actor
 	src/Actor/Slave
