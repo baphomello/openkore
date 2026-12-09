@@ -45,6 +45,7 @@ LogDebugEnabledTest.pm
 ZeroAmericasProfileTest.pm
 zero-americas-send-guard.t
 zero-americas-receive.t
+zero-americas-load-confirm.t
 ErrorHandlerTest.pm
 CastConditionsTest.pm
 console-window.t
