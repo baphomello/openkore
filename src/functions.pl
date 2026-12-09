@@ -1002,9 +1002,10 @@ sub mainLoop_initialized {
 		Benchmark::begin("parseMsg") if DEBUG;
 
 		$incomingMessages->add($data);
-		$net->clientSend($_) for $packetParser->process(
-			$incomingMessages, $packetParser
-		);
+		my @processed = $packetParser->process($incomingMessages, $packetParser);
+		unless ($net->can('shouldForwardParsedServerData') && !$net->shouldForwardParsedServerData) {
+			$net->clientSend($_) for @processed;
+		}
 		$net->clientFlush() if (UNIVERSAL::isa($net, 'Network::XKoreProxy'));
 		Benchmark::end("parseMsg") if DEBUG;
 	}

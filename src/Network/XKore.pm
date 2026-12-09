@@ -235,6 +235,15 @@ sub clientSend {
 	$self->{client}->send("R".pack("v", length($msg)).$msg) if ($self->clientAlive);
 }
 
+sub shouldForwardParsedServerData {
+	return !($masterServer && ($masterServer->{serverType} || '') eq 'ZeroAmericas');
+}
+
+sub sendRawToClient {
+	my ($self, $msg) = @_;
+	$self->{client}->send("R".pack("v", length($msg)).$msg) if $self->clientAlive;
+}
+
 sub clientDisconnect {
 	return undef;
 }
@@ -465,6 +474,11 @@ sub recv {
 			substr($self->{incomingPackets}, $len + 3, length($self->{incomingPackets}) - $len - 3)
 			: "";
 		if ($type eq "R") {
+			if (!$self->shouldForwardParsedServerData) {
+				$self->sendRawToClient($msg);
+				$self->{serverPackets} .= $msg;
+				next;
+			}
 			if ($self->{zeroAmericasTransparent}) {
 				$self->clientSend($msg);
 				$self->{serverPackets} .= $msg;

@@ -44,6 +44,7 @@ NativeClosestWalkableTest.pm
 LogDebugEnabledTest.pm
 ZeroAmericasProfileTest.pm
 zero-americas-send-guard.t
+zero-americas-receive.t
 ErrorHandlerTest.pm
 CastConditionsTest.pm
 console-window.t
