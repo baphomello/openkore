@@ -19,6 +19,9 @@ use base qw(Exporter);
 use Exporter;
 use IO::Socket::INET;
 use Socket qw(inet_aton);
+use Errno qw(EAGAIN EWOULDBLOCK EINTR);
+use Scalar::Util qw(refaddr);
+use bytes ();
 use Time::HiRes qw(time usleep);
 use Exception::Class ('Network::XKore::CannotStart');
 
@@ -31,6 +34,7 @@ use Utils qw(dataWaiting timeOut);
 use Translation;
 use Misc qw(chatLog);
 use Network::MessageTokenizer;
+use Network::XKore::WriteQueue;
 
 use constant IS_WINDOWS => ($^O eq 'MSWin32');
 
@@ -91,7 +95,54 @@ sub version {
 sub DESTROY {
 	my $self = shift;
 
-	close($self->{client});
+	$self->_discardClient;
+}
+
+sub _discardClient {
+	my ($self) = @_;
+	delete $self->{writeQueue};
+	delete $self->{writeQueueSocket};
+	$self->{incomingPackets} = '';
+	$self->{serverPackets} = '';
+	$self->{clientPackets} = '';
+	my $socket = delete $self->{client};
+	$socket->close if $socket;
+}
+
+sub _writeQueue {
+	my ($self) = @_;
+	return unless $self->{client};
+	my $id = refaddr($self->{client});
+	if (!$self->{writeQueue} || $self->{writeQueueSocket} != $id) {
+		$self->{writeQueue} = Network::XKore::WriteQueue->new($self->{client}, 4 * 1024 * 1024);
+		$self->{writeQueueSocket} = $id;
+	}
+	return $self->{writeQueue};
+}
+
+sub _flushWriteQueue {
+	my ($self) = @_;
+	return 0 unless $self->{client};
+	return 1 unless $self->{writeQueue};
+	return 1 if $self->{writeQueue}->flush;
+	error T("XKore client write failed; closing connection.\n"), 'connection';
+	$self->_discardClient;
+	return 0;
+}
+
+sub _writeFrame {
+	my ($self, $type, $msg) = @_;
+	if (bytes::length($msg) > 65535) {
+		error T("XKore frame exceeds the protocol size limit.\n"), 'connection';
+		return 0;
+	}
+	my $queue = $self->_writeQueue or return 0;
+	unless ($queue->enqueue($type . pack('v', bytes::length($msg)) . $msg)) {
+		error T("XKore output buffer limit reached; closing connection.\n"), 'connection';
+		$self->_discardClient;
+		return 0;
+	}
+	return $self->_flushWriteQueue;
 }
 
 ######################
@@ -140,12 +191,12 @@ sub serverSend {
 	my $msg = shift;
 	return unless $self->syntheticSendAllowed;
 	Plugins::callHook('Network::serverSend/pre', {msg => \$msg});
-	$self->{client}->send("S".pack("v", length($msg)).$msg) if ($self->serverAlive);
+	return $self->_writeFrame('S', $msg) if ($self->serverAlive);
 }
 
 sub sendRawToServer {
 	my ($self, $msg) = @_;
-	$self->{client}->send("S".pack("v", length($msg)).$msg) if ($self->serverAlive);
+	return $self->_writeFrame('S', $msg) if ($self->serverAlive);
 }
 
 sub serverDisconnect {
@@ -235,7 +286,7 @@ sub clientSend {
 		$msg = "";
 	}
 
-	$self->{client}->send("R".pack("v", length($msg)).$msg) if ($self->clientAlive);
+	return $self->_writeFrame('R', $msg) if ($self->clientAlive);
 }
 
 sub shouldForwardParsedServerData {
@@ -244,7 +295,7 @@ sub shouldForwardParsedServerData {
 
 sub sendRawToClient {
 	my ($self, $msg) = @_;
-	$self->{client}->send("R".pack("v", length($msg)).$msg) if $self->clientAlive;
+	return $self->_writeFrame('R', $msg) if $self->clientAlive;
 }
 
 sub clientDisconnect {
@@ -261,7 +312,7 @@ sub clientDisconnect {
 # Send a keep-alive packet to the injected DLL.
 sub injectSync {
 	my $self = shift;
-	$self->{client}->send("K" . pack("v", 0)) if ($self->serverAlive);
+	return $self->_writeFrame('K', '') if ($self->serverAlive);
 }
 
 ##
@@ -287,7 +338,7 @@ sub checkConnection {
 		}
 	}
 
-	return if ($self->serverAlive);
+	return if $self->serverAlive && $self->_flushWriteQueue;
 
 	# (Re-)initialize X-Kore if necessary
 	$self->setState(Network::NOT_CONNECTED);
@@ -368,7 +419,7 @@ sub checkConnection {
 	$self->hackClient($pid) if ($config{XKore_bypassBotDetection});
 
 	# Wait until the RO client has connected to us
-	$self->waitForClient;
+	return unless $self->waitForClient;
 	message T("You can login with the Ragnarok Online client now.\n"), "startup";
 	$timeout{'injectSync'}{'time'} = time;
 }
@@ -416,7 +467,17 @@ sub waitForClient {
 	my $self = shift;
 
 	message T("Waiting for the Ragnarok Online client to connect to X-Kore..."), "startup";
+	$self->_discardClient if $self->{client};
 	$self->{client} = $self->{server}->accept;
+	unless ($self->{client}) {
+		error T("Unable to accept an XKore client connection.\n"), 'connection';
+		return undef;
+	}
+	unless (defined $self->{client}->blocking(0)) {
+		error T("Unable to set XKore client nonblocking.\n"), 'connection';
+		$self->_discardClient;
+		return undef;
+	}
 	$self->{incomingPackets} = '';
 	$self->{serverPackets} = '';
 	$self->{clientPackets} = '';
@@ -452,12 +513,12 @@ sub recv {
 	my $msg;
 
 	return undef unless dataWaiting(\$self->{client});
-	undef $@;
-	eval {
-		$self->{client}->recv($msg, 32 * 1024);
-	};
-	if (!defined $msg || length($msg) == 0 || $@) {
-		delete $self->{client};
+	my $result = eval { $self->{client}->recv($msg, 32 * 1024) };
+	my $err = 0 + $!;
+	my $exception = $@;
+	return undef if !defined($result) && !$exception && ($err == EAGAIN || $err == EWOULDBLOCK || $err == EINTR);
+	if (!defined $msg || length($msg) == 0 || $exception || !defined($result)) {
+		$self->_discardClient;
 		return undef;
 	}
 
@@ -478,17 +539,17 @@ sub recv {
 			: "";
 		if ($type eq "R") {
 			if (!$self->shouldForwardParsedServerData) {
-				$self->sendRawToClient($msg);
+				return undef unless $self->sendRawToClient($msg);
 				$self->{serverPackets} .= $msg;
 				next;
 			}
 			if ($self->{zeroAmericasTransparent}) {
-				$self->clientSend($msg);
+				return undef unless $self->clientSend($msg);
 				$self->{serverPackets} .= $msg;
 				next;
 			}
 			if ($self->getState() == Network::IN_GAME_BUT_UNINITIALIZED && $self->{uninitializedCharacter}) {
-				$self->clientSend($msg);
+				return undef unless $self->clientSend($msg);
 				next;
 			}
 			# Client-bound (or "from server") packets
@@ -506,22 +567,22 @@ sub recv {
 				$self->setState(Network::IN_GAME_BUT_UNINITIALIZED);
 				$self->{uninitializedCharacter} = 1;
 				$self->initializeMessageIDEncryption($msg);
-				$self->sendRawToServer($msg);
+				return undef unless $self->sendRawToServer($msg);
 				$bytesSent += length($msg);
 				next;
 			}
 			if ($self->{zeroAmericasTransparent}) {
-				$self->sendRawToServer($msg);
+				return undef unless $self->sendRawToServer($msg);
 				$bytesSent += length($msg);
 				next;
 			}
 			if (isROzaProfile()) {
-				$self->sendRawToServer($msg);
+				return undef unless $self->sendRawToServer($msg);
 				$bytesSent += length($msg);
 				next;
 			}
 			if ($self->getState() == Network::IN_GAME_BUT_UNINITIALIZED && $self->{uninitializedCharacter}) {
-				$self->serverSend($msg);
+				return undef unless $self->serverSend($msg);
 				$bytesSent += length($msg);
 				next;
 			}

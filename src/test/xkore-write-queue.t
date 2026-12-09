@@ -1,0 +1,144 @@
+use strict;
+use warnings;
+use FindBin qw($RealBin);
+use lib "$RealBin/..";
+use Test::More;
+use Errno qw(EAGAIN EWOULDBLOCK EINTR ECONNRESET);
+use IO::Socket::INET;
+use Socket qw(SOL_SOCKET SO_SNDBUF);
+use Network::XKore::WriteQueue;
+
+{
+	package Local::ShortSocket;
+	sub new { bless { plan => $_[1], wire => '' }, $_[0] }
+	sub send {
+		my ($self, $data) = @_;
+		my $next = shift @{$self->{plan}};
+		if (!defined $next) { $! = Errno::EAGAIN(); return undef }
+		if ($next eq 'interrupt') { $! = Errno::EINTR(); return undef }
+		if ($next eq 'fatal') { $! = Errno::ECONNRESET(); return undef }
+		my $n = $next < length($data) ? $next : length($data);
+		$self->{wire} .= substr($data, 0, $n);
+		return $n;
+	}
+}
+
+my $mock = Local::ShortSocket->new([2, undef, 'interrupt', 2, 20]);
+my $queue = Network::XKore::WriteQueue->new($mock, 32);
+ok($queue->enqueue('ABC'), 'enqueue first frame');
+ok($queue->enqueue('def'), 'enqueue next frame');
+ok($queue->flush, 'partial write retained');
+is($mock->{wire}, 'AB', 'only accepted prefix was written');
+ok($queue->flush, 'EAGAIN leaves connection usable');
+ok($queue->flush, 'EINTR leaves connection usable');
+ok($queue->flush, 'second partial write retained');
+ok($queue->flush, 'remaining data flushed');
+is($mock->{wire}, 'ABCdef', 'interleaved frames preserve order');
+is($queue->pending, 0, 'queue drained');
+
+my $bad = Local::ShortSocket->new([0]);
+my $failed = Network::XKore::WriteQueue->new($bad, 4);
+ok($failed->enqueue('old'), 'enqueue old connection data');
+ok(!$failed->flush, 'zero-byte send is an error');
+ok(!$failed->enqueue('x'), 'failed queue rejects new writes');
+my $new = Local::ShortSocket->new([20]);
+my $replacement = Network::XKore::WriteQueue->new($new, 4);
+ok($replacement->enqueue('new'), 'replacement has fresh state');
+ok($replacement->flush, 'replacement drains');
+is($new->{wire}, 'new', 'replacement excludes prior connection data');
+ok(!$replacement->enqueue('12345'), 'bounded queue rejects overflow');
+my $fatal = Network::XKore::WriteQueue->new(Local::ShortSocket->new(['fatal']), 16);
+ok($fatal->enqueue('payload'), 'enqueue before fatal failure');
+ok(!$fatal->flush, 'fatal socket error is surfaced');
+is($fatal->pending, 0, 'fatal socket error discards old data');
+
+SKIP: {
+	my $listener = IO::Socket::INET->new(Listen => 1, LocalAddr => '127.0.0.1', LocalPort => 0, Proto => 'tcp');
+	skip 'loopback TCP unavailable', 4 unless $listener;
+	my $sender = IO::Socket::INET->new(PeerAddr => '127.0.0.1', PeerPort => $listener->sockport, Proto => 'tcp');
+	my $reader = $sender && $listener->accept;
+	skip 'loopback TCP connection unavailable', 4 unless $reader;
+	$sender->blocking(0);
+	$reader->blocking(0);
+	my $real = Network::XKore::WriteQueue->new($sender, 1024);
+	ok($real->enqueue('loop') && $real->enqueue('back'), 'loopback enqueues multiple frames');
+	ok($real->flush, 'loopback write succeeds');
+	my $got = '';
+	for (1..100) {
+		my $part = '';
+		$reader->recv($part, 1024);
+		$got .= $part;
+		last if length($got) >= 8;
+		select undef, undef, undef, 0.01;
+	}
+	is($got, 'loopback', 'loopback receives exact ordered bytes');
+	is($real->pending, 0, 'loopback queue drained');
+	close $reader;
+	close $sender;
+	close $listener;
+}
+
+SKIP: {
+	my $listener = IO::Socket::INET->new(Listen => 2, LocalAddr => '127.0.0.1', LocalPort => 0, Proto => 'tcp');
+	skip 'loopback TCP unavailable', 8 unless $listener;
+	my $sender = IO::Socket::INET->new(PeerAddr => '127.0.0.1', PeerPort => $listener->sockport, Proto => 'tcp');
+	my $reader = $sender && $listener->accept;
+	skip 'loopback TCP connection unavailable', 8 unless $reader;
+	$sender->blocking(0);
+	$reader->blocking(0);
+	setsockopt($sender, SOL_SOCKET, SO_SNDBUF, pack('i', 4096));
+	my $payload = ('abcde0123456789' x 140000);
+	my $real = Network::XKore::WriteQueue->new($sender, length($payload) + 100);
+	ok($real->enqueue($payload), 'enqueue substantial data for loopback backpressure');
+	my $blocked = 0;
+	my $send_failed = 0;
+	my $send_errno = 0;
+	for (1..2000) {
+		my $before = $real->pending;
+		last unless $before;
+		my $ok = $real->flush;
+		$send_errno = 0 + $!;
+		if (!$ok) { $send_failed = 1; last }
+		if ($real->pending == $before && ($! == EAGAIN || $! == EWOULDBLOCK)) { $blocked = 1; last }
+	}
+	SKIP: {
+		skip 'loopback accepted the entire payload without EAGAIN', 1 if !$blocked && !$send_failed && !$real->pending;
+		ok($blocked, "real nonblocking loopback produced EAGAIN without a reader (failed=$send_failed errno=$send_errno)");
+	}
+	my $got = '';
+	for (1..20000) {
+		$real->flush if $real->pending;
+		my $part = '';
+		$reader->recv($part, 65536);
+		$got .= $part;
+		last if length($got) == length($payload) && !$real->pending;
+		select undef, undef, undef, 0.001;
+	}
+	is($real->pending, 0, 'loopback drains after backpressure');
+	ok($got eq $payload, 'loopback preserves the full byte stream');
+	my $old = Network::XKore::WriteQueue->new($sender, 64);
+	ok($old->enqueue('old-connection'), 'queue contains unsent old data');
+	close $sender;
+	close $reader;
+	my $sender2 = IO::Socket::INET->new(PeerAddr => '127.0.0.1', PeerPort => $listener->sockport, Proto => 'tcp');
+	my $reader2 = $sender2 && $listener->accept;
+	if ($sender2 && $reader2) {
+		$sender2->blocking(0);
+		$reader2->blocking(0);
+		my $fresh = Network::XKore::WriteQueue->new($sender2, 64);
+		ok($fresh->enqueue('new-connection') && $fresh->flush, 'new socket has a fresh queue');
+		my $new = '';
+		for (1..100) { my $part = ''; $reader2->recv($part, 64); $new .= $part; last if length($new) >= 14; select undef, undef, undef, 0.01 }
+		is($new, 'new-connection', 'reconnect does not transmit old queued bytes');
+		is($old->pending, length('old-connection'), 'old bytes remain isolated in the unused object');
+		close $reader2;
+		close $sender2;
+	} else {
+		fail('new socket has a fresh queue');
+		fail('reconnect does not transmit old queued bytes');
+		fail('old bytes remain isolated in the unused object');
+	}
+	close $listener;
+}
+
+done_testing;

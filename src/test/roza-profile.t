@@ -14,7 +14,7 @@ use Settings;
 
 {
 	package Local::ROzaSocket;
-	sub send { push @{$_[0]{sent}}, $_[1] }
+	sub send { push @{$_[0]{sent}}, $_[1]; return length $_[1] }
 }
 {
 	package Local::ROzaNetwork;

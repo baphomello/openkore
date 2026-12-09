@@ -18,7 +18,7 @@ use Globals;
 }
 {
 	package Local::Socket;
-	sub send { push @{$_[0]->{sent}}, $_[1] }
+	sub send { push @{$_[0]->{sent}}, $_[1]; return length $_[1] }
 }
 {
 	package Local::OtherNetwork;
