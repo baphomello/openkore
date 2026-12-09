@@ -45,7 +45,7 @@ sub load {
 			['packet_pre/public_chat', \&publicChatPre, undef],
 			['packet_pre/local_broadcast', \&localBroadcastPre, undef],
 			['packet_pre/system_chat', \&systemChatPre, undef],
-			['packet_pre/npc_talk', \&npcTalkPre, undef],
+			['pre/npc_talk', \&npcTalkPre, undef],
 			['pre/npc_talk_responses', \&npcTalkRespPre, undef],
 			['quest_mission_added', \&questMissionAdded, undef]
 		);
@@ -207,7 +207,7 @@ sub setName {
 
 sub npcTalkPre {
     my (undef, $args) = @_;
-    _translate_args_field($args, 'msg');
+    _translate_tokens_inplace($args->{msg});
 }
 
 sub npcTalkRespPre {

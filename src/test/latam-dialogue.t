@@ -7,15 +7,17 @@ use lib "$RealBin/..", "$RealBin/../deps";
 use Test::More;
 use File::Temp qw(tempdir);
 use File::Copy qw(copy);
+use Encode qw(encode);
 use Misc;
 use Globals;
 use Plugins;
 use I18N;
+use Network::Receive;
 
 my $dir = tempdir(CLEANUP => 1);
 copy("$RealBin/../../plugins/LATAMTranslate/LATAMTranslate.pl", "$dir/LATAMTranslate.pl") or die $!;
 open my $dictionary, '>:raw', "$dir/strings.json" or die $!;
-print {$dictionary} '{"accent":"Espa\u00f1ol","simple":"Hello","second":"World","fmt":"Hi {0}","name":"Poring"}';
+print {$dictionary} '{"accent":"Espa\u00f1ol","cjk":"\u65b0\u3057\u3044","simple":"Hello","second":"World","fmt":"Hi {0}","name":"Poring"}';
 close $dictionary or die $!;
 $Globals::config{master} = 'Synthetic ROla';
 $Globals::masterServers{'Synthetic ROla'} = {serverType => 'ROla'};
@@ -32,5 +34,49 @@ is($responses->[4], '[MISSING:missing]', 'missing response keeps existing marker
 is($responses->[5], '新しい 🌟', 'multibyte response remains unchanged');
 is($responses->[6], 'Café: Hello', 'Unicode text around a token is preserved');
 
+my $receiver = Network::Receive->create(undef, 'ROla');
+sub dialogue_snapshot {
+	my ($msg) = @_;
+	my $packet = pack('vvV', 0x00B4, 9 + length($msg), 7) . $msg . "\0";
+	local %Network::Receive::talk;
+	local %Network::Receive::ai_v;
+	my $rendered;
+	my $event;
+	my $hook = Plugins::addHook('npc_talk', sub { $event = $_[1]{msg} });
+	no warnings 'redefine';
+	local *Network::Receive::autoNpcTalk = sub {};
+	local *Network::Receive::getNPCName = sub { 'NPC' };
+	local *Network::Receive::message = sub { $rendered = $_[0] };
+	my $ok = eval { $receiver->parse($packet, $receiver); 1 };
+	my $error = $@;
+	Plugins::delHook($hook);
+	die $error unless $ok;
+	return {} unless defined $rendered;
+	$rendered =~ s/\ANPC: //;
+	$rendered =~ s/\n\z//;
+	return {rendered => $rendered, stored => $Network::Receive::talk{msg}, event => $event};
+}
+sub display_dialogue { return dialogue_snapshot($_[0])->{rendered} }
+is(display_dialogue(encode('UTF-8', 'Café')), 'Café', 'dialogue without tokens preserves Unicode');
+is(display_dialogue("\x1csimple\x1c"), 'Hello', 'ASCII dialogue token is translated');
+is(display_dialogue("\x1caccent\x1c"), 'Español', 'Unicode dialogue token is translated');
+is(display_dialogue(encode('UTF-8', 'Café ') . "\x1caccent\x1c"), 'Café Español', 'Unicode surrounding dialogue token is preserved');
+is(display_dialogue("\x1cfmt\x1d\x1cname\x1c\x1c"), 'Hi Poring', 'nested dialogue token is translated');
+is(display_dialogue("\x1cmissing\x1c"), '[MISSING:missing]', 'missing dialogue token keeps existing marker');
+my $snapshot = dialogue_snapshot("\x1caccent\x1c");
+is($snapshot->{stored}, 'Español', 'translated dialogue is stored for later use');
+is($snapshot->{event}, 'Español', 'dialogue hook receives translated Unicode');
+my $conversion_calls = 0;
+my $conversion_hook = Plugins::addHook('bytesToString', sub { $conversion_calls++ });
+display_dialogue("\x1caccent\x1c");
+Plugins::delHook($conversion_hook);
+is($conversion_calls, 1, 'dialogue invokes the normal decode hook once');
+$Globals::masterServer->{serverEncoding} = 'Western';
+my $cjk_result = eval { local $SIG{__DIE__}; display_dialogue("\x1ccjk\x1c") };
+is($cjk_result, '新しい', 'translation may contain characters outside server encoding');
+$Globals::masterServer->{serverEncoding} = 'UTF-8';
+
 Plugins::unload('LATAMTranslate');
+is(display_dialogue(encode('UTF-8', 'Café')), 'Café', 'dialogue without plugin is unchanged');
+is(display_dialogue("\x1caccent\x1c"), "\x1caccent\x1c", 'dialogue without plugin keeps tokens');
 done_testing();

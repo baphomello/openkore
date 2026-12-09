@@ -7924,6 +7924,7 @@ sub npc_talk {
 	$talk{ID} = $args->{ID};
 	$talk{nameID} = unpack 'V', $args->{ID};
 	my $msg = bytesToString ($args->{msg});
+	Plugins::callHook('pre/npc_talk', {msg => \$msg});
 
 	# Remove RO color codes
 	$talk{msg} =~ s/\^[a-fA-F0-9]{6}//g;
