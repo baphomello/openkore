@@ -51,6 +51,7 @@ xkore-write-integration.t
 xkore-write-queue.t
 latam-zero-localization.t
 roza-profile.t
+stalkore-status.t
 roza-parser-compat.t
 roza-actor-dictionary.t
 ErrorHandlerTest.pm
