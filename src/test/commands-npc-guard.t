@@ -85,8 +85,8 @@ my $in_npc = 0;
 	is_deeply($current_task->{steps}, [], 'blocked continuation does not change the conversation');
 	@errors = ();
 	Commands::cmdTalk('talk', 'no');
-	is(pop @{$current_task->{steps}}, 'n', 'conversation cancellation remains available');
-	is(scalar @errors, 0, 'conversation cancellation is not blocked');
+	is(pop @{$current_task->{steps}}, 'n', 'talk no adds the existing n step');
+	is(scalar @errors, 0, 'adding the n step is not blocked');
 
 	$Globals::talk{responses} = ['Hello'];
 	$Globals::talk{ID} = 'npc';
