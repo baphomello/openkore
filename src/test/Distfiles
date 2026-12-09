@@ -42,6 +42,7 @@ WhirlpoolTest.pm
 
 NativeClosestWalkableTest.pm
 LogDebugEnabledTest.pm
+xkore-cipher-interleave.t
 ErrorHandlerTest.pm
 CastConditionsTest.pm
 console-window.t
