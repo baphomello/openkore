@@ -681,6 +681,7 @@ jobs:
         src/test/commands-move-missing-field.t
         src/test/commands-move-field-resolution.t
         src/test/roza-parser-compat.t
+        src/test/roza-rola-item-layout.t
         src/test/roza-actor-dictionary.t
 
     - name: Test XSTools lazy compilation imports and failed-build recovery

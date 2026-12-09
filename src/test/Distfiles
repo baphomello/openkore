@@ -50,6 +50,7 @@ xkore-other-profile-init.t
 latam-zero-localization.t
 roza-profile.t
 roza-parser-compat.t
+roza-rola-item-layout.t
 roza-actor-dictionary.t
 ErrorHandlerTest.pm
 CastConditionsTest.pm
