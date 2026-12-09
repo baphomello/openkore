@@ -41,32 +41,40 @@ $sender->sendToServer($message);
 is($sender->{encryption}{crypt_key}, 17, 'blocked send does not advance encryption state');
 is(scalar @{$socket->{sent}}, 0, 'blocked send does not reach network');
 
+my $native = pack('v C3', 0x1234, 4, 5, 6);
+my $native_frame = 'S' . pack('v', length $native) . $native;
+$network->sendRawToServer($native);
+is_deeply($socket->{sent}, [$native_frame], 'pre-map native traffic passes unchanged');
+
 $network->{zeroAmericasTransparent} = 1;
 $sender->sendToServer($message);
-is($sender->{encryption}{crypt_key}, 88, 'already permitted send advances encryption as before');
-is(scalar @{$socket->{sent}}, 1, 'already permitted send reaches network');
+is($sender->{encryption}{crypt_key}, 17, 'map-mode synthetic send does not advance encryption state');
+is(scalar @{$socket->{sent}}, 1, 'map-mode synthetic send does not reach network');
+$network->sendRawToServer($native);
+is_deeply($socket->{sent}, [$native_frame, $native_frame], 'map-mode native traffic passes unchanged');
+is($sender->{encryption}{crypt_key}, 17, 'native forwarding does not mutate the sender key');
 
 delete $network->{zeroAmericasTransparent};
 $Globals::masterServer = { serverType => 'Zero' };
 $sender->sendToServer($message);
-is($sender->{encryption}{crypt_key}, 443, 'other XKore profiles keep their existing send behavior');
-is(scalar @{$socket->{sent}}, 2, 'other XKore profiles continue to send');
+is($sender->{encryption}{crypt_key}, 88, 'other XKore profiles keep their existing send behavior');
+is(scalar @{$socket->{sent}}, 3, 'other XKore profiles continue to send');
 
 my $other = bless {sent => []}, 'Local::OtherNetwork';
 $sender->{net} = $other;
 $sender->sendToServer($message);
-is($sender->{encryption}{crypt_key}, 2218, 'transports without the optional guard still advance encryption');
+is($sender->{encryption}{crypt_key}, 443, 'transports without the optional guard still advance encryption');
 is(scalar @{$other->{sent}}, 1, 'transports without the optional guard still send');
 
 $sender->{net} = $network;
 $Globals::masterServer = undef;
 $sender->sendToServer($message);
-is($sender->{encryption}{crypt_key}, 11093, 'unset server profile preserves existing XKore send behavior');
-is(scalar @{$socket->{sent}}, 3, 'unset server profile does not reject a send');
+is($sender->{encryption}{crypt_key}, 2218, 'unset server profile preserves existing XKore send behavior');
+is(scalar @{$socket->{sent}}, 4, 'unset server profile does not reject a send');
 
 $network->{dead} = 1;
 $sender->sendToServer($message);
-is($sender->{encryption}{crypt_key}, 11093, 'disconnected transport does not advance encryption');
-is(scalar @{$socket->{sent}}, 3, 'disconnected transport does not send');
+is($sender->{encryption}{crypt_key}, 2218, 'disconnected transport does not advance encryption');
+is(scalar @{$socket->{sent}}, 4, 'disconnected transport does not send');
 
 done_testing();

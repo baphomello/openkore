@@ -127,9 +127,7 @@ sub serverRecv {
 }
 
 sub syntheticSendAllowed {
-	my $self = shift;
-	return !($masterServer && ($masterServer->{serverType} || '') eq 'ZeroAmericas'
-		&& !$self->{zeroAmericasTransparent});
+	return !($masterServer && ($masterServer->{serverType} || '') eq 'ZeroAmericas');
 }
 
 sub serverSend {
