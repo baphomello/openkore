@@ -10,6 +10,7 @@ use Network::Receive;
 use Network::Send;
 use Network::XKore;
 use FileParsers;
+use Settings;
 
 {
 	package Local::ROzaSocket;
@@ -51,6 +52,16 @@ FileParsers::parseSectionedFile("$RealBin/../../tables/servers.txt", \%servers);
 is($servers{'ROza'}{serverType}, 'ROza', 'canonical server entry uses ROza profile');
 is($servers{'PoringPedia - Zero Americas (XKore)'}{serverType}, 'ZeroAmericas', 'legacy server entry remains usable');
 is($servers{'ROza'}{addTableFolders}, $servers{'PoringPedia - Zero Americas (XKore)'}{addTableFolders}, 'both entries use the same receive table');
+my @oldFolders = Settings::getTablesFolders();
+for my $entry ('ROza', 'PoringPedia - Zero Americas (XKore)') {
+	Settings::setTablesFolders("$RealBin/../../tables");
+	Settings::addTablesFolders($servers{$entry}{addTableFolders});
+	like(Settings::getTableFilename('recvpackets.txt'), qr{[\\/]kRO[\\/]ZeroAmericas[\\/]recvpackets\.txt\z}, "$entry resolves the shared specific table");
+	like(Settings::getTableFilename('quests.txt'), qr{[\\/]kRO[\\/]Zero[\\/]quests\.txt\z}, "$entry falls back to the Zero table");
+	like(Settings::getTableFilename('itemsdescriptions.txt'), qr{[\\/]kRO[\\/]itemsdescriptions\.txt\z}, "$entry falls back to the kRO table");
+	ok(!defined Settings::getTableFilename('roza-table-that-does-not-exist.txt'), "$entry leaves missing tables unresolved");
+}
+Settings::setTablesFolders(@oldFolders);
 
 Plugins::load("$RealBin/../../plugins/zeroAmericasXKore/zeroAmericasXKore.pl");
 $Globals::config{XKore} = 1;
