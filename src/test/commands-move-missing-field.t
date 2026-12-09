@@ -7,6 +7,7 @@ use Test::More;
 use Globals;
 use Commands;
 use Network;
+use Network::XKore;
 
 {
 	package Local::MoveNet;
@@ -15,6 +16,22 @@ use Network;
 {
 	package Local::DisconnectedNet;
 	sub getState { Network::NOT_CONNECTED() }
+}
+{
+	package Local::BlockedNet;
+	sub getState { Network::IN_GAME() }
+	sub syntheticSendAllowed { 0 }
+}
+{
+	package Local::AllowedNet;
+	sub getState { Network::IN_GAME() }
+	sub syntheticSendAllowed { 1 }
+}
+{
+	package Local::ActualXKore;
+	use base 'Network::XKore';
+	sub getState { Network::IN_GAME() }
+	sub DESTROY { }
 }
 {
 	package Local::MoveField;
@@ -86,5 +103,39 @@ my (@errors, @routes, @messages, @cleared);
 	Commands::cmdMove('move', '4 5');
 	like(join('', @errors), qr/logged in/i, 'disconnected command still reports login requirement');
 	is(scalar @routes, 0, 'disconnected command does not queue a route');
+	$Globals::field = bless {}, 'Local::MoveField';
+	$Globals::net = bless {}, 'Local::BlockedNet';
+	@errors = (); @routes = (); @cleared = ();
+	Commands::cmdMove('move', '4 5');
+	like(join('', @errors), qr/cannot send.*movement/i, 'blocked sending is explained to the user');
+	is(scalar @routes, 0, 'blocked sending does not queue a route');
+	is(scalar @cleared, 0, 'blocked sending does not clear existing tasks');
+	@errors = (); @messages = (); @cleared = ();
+	Commands::cmdMove('move', 'stop');
+	like(join('', @messages), qr/stopped all movement/i, 'move stop works when sending is blocked');
+	ok(@cleared > 0, 'move stop clears movement when sending is blocked');
+	@errors = (); @cleared = ();
+	Commands::cmdMove('move', '');
+	like(join('', @errors), qr/syntax error/i, 'invalid syntax still reports usage when sending is blocked');
+	unlike(join('', @errors), qr/cannot send.*movement/i, 'invalid syntax is not mistaken for blocked movement');
+	$Globals::net = bless {}, 'Local::AllowedNet';
+	@errors = (); @routes = ();
+	Commands::cmdMove('move', '4 5');
+	is(scalar @errors, 0, 'allowed sender does not report a block');
+	is_deeply([@{$routes[-1]}[0..2]], ['prontera', 4, 5], 'allowed sender queues route normally');
+	for my $profile (qw(ROza ZeroAmericas ROla Zero)) {
+		$Globals::masterServer = {serverType => $profile};
+		$Globals::net = bless {}, 'Local::ActualXKore';
+		@errors = (); @routes = (); @cleared = ();
+		Commands::cmdMove('move', '4 5');
+		if ($profile eq 'ROza' || $profile eq 'ZeroAmericas') {
+			like(join('', @errors), qr/cannot send.*movement/i, "$profile reports real sender guard");
+			is(scalar @routes, 0, "$profile does not queue a route with sender guard");
+			is(scalar @cleared, 0, "$profile preserves existing tasks with sender guard");
+		} else {
+			is(scalar @errors, 0, "$profile is not blocked by sender guard");
+			is_deeply([@{$routes[-1]}[0..2]], ['prontera', 4, 5], "$profile queues route normally");
+		}
+	}
 }
 done_testing();

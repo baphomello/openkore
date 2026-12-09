@@ -4274,6 +4274,11 @@ sub cmdMove {
 		$dist = $args_split[3];
 	}
 
+	if (defined($map_or_portal) && $map_or_portal ne 'stop'
+		&& $net->can('syntheticSendAllowed') && !$net->syntheticSendAllowed) {
+		error T("Cannot send movement while outgoing actions are disabled.\n");
+		return;
+	}
 
 	if ($map_or_portal eq "stop") {
 		AI::clear(qw/move route mapRoute/);
