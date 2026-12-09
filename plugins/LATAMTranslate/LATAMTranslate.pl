@@ -20,8 +20,8 @@ our %strings_cache;
 our $RE_TOKEN_BLOB = qr{
     \x1C
     (
-        [^\x1C]*
-        (?: \x1C [^\x1C]* \x1C [^\x1C]* )*
+        [^\x1C\x1D\x{2194}]*
+        (?: [\x1D\x{2194}] (?: \x1C [^\x1C]* \x1C | [^\x1C\x1D\x{2194}]* ) )*
     )
     \x1C
 }x;
