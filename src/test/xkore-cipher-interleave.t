@@ -103,4 +103,26 @@ $sender->sendToServer(pack('v', $synthetic));
 $net->onClientData(pack('v', $native_two));
 is_deeply($net->{sent}, [map {pack('v', $_)} ($map_login, $synthetic, $native_two)], 'unconfigured cipher forwards interleaved plaintext unchanged');
 
+$Globals::config{XKore_clientStream} = 1;
+$net->resetPacketState;
+$net->{sent} = [];
+my $plain = pack('v', $map_login);
+$net->onClientData(substr($plain, 0, 1));
+is(scalar @{$net->{sent}}, 0, 'plaintext fragmented header waits for completion');
+$net->onClientData(substr($plain, 1));
+is_deeply($net->{sent}, [$plain], 'plaintext fragmented header forwards one packet');
+
+$net->resetPacketState;
+$net->{sent} = [];
+$sender->{encryption} = {crypt_key_1 => $seed, crypt_key_2 => $add, crypt_key_3 => $mul, crypt_key => 0};
+my $fragment_key = $seed;
+my $encrypted = encode_message(\$fragment_key, $map_login);
+{
+	local $TODO = 'encrypted client stream is not buffered across frames';
+	$net->onClientData(substr($encrypted, 0, 1));
+	is(scalar @{$net->{sent}}, 0, 'encrypted fragmented header waits for completion');
+	$net->onClientData(substr($encrypted, 1));
+	is(scalar @{$net->{sent}}, 1, 'encrypted fragmented header forwards one packet');
+}
+
 done_testing();
