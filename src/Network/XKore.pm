@@ -426,17 +426,22 @@ sub recv {
 	my $self = shift;
 	my $msg;
 
-	return undef unless dataWaiting(\$self->{client});
-	undef $@;
-	eval {
-		$self->{client}->recv($msg, 32 * 1024);
-	};
-	if (!defined $msg || length($msg) == 0 || $@) {
-		delete $self->{client};
-		return undef;
+	return undef unless $self->{client};
+	if (dataWaiting(\$self->{client})) {
+		undef $@;
+		eval {
+			$self->{client}->recv($msg, 32 * 1024);
+		};
+		if (!defined $msg || length($msg) == 0 || $@) {
+			delete $self->{client};
+			return undef;
+		}
+		$self->{incomingPackets} .= $msg;
+	} else {
+		return undef if length($self->{incomingPackets}) < 3;
+		my $len = unpack('v', substr($self->{incomingPackets}, 1, 2));
+		return undef if length($self->{incomingPackets}) < $len + 3;
 	}
-
-	$self->{incomingPackets} .= $msg;
 
 	while ($self->{incomingPackets} ne "") {
 		# TCP can split both the three-byte header and its payload.
