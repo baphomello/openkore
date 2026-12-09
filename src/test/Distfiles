@@ -56,6 +56,7 @@ CastConditionsTest.pm
 console-window.t
 commands-move-missing-field.t
 commands-move-field-resolution.t
+commands-npc-guard.t
 HandConditionsTest.pm
 QuestReceiveTest.pm
 RodexCoreTest.pm

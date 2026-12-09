@@ -6060,6 +6060,12 @@ sub cmdTake {
 	}
 }
 
+sub _npcActionBlocked {
+	return 0 unless $net && $net->can('syntheticSendAllowed') && !$net->syntheticSendAllowed;
+	error T("Cannot send NPC actions while outgoing actions are disabled.\n");
+	return 1;
+}
+
 sub cmdTalk {
 	if (!$net || $net->getState() != Network::IN_GAME) {
 		error TF("You must be logged in the game to use this command '%s'\n", shift);
@@ -6207,6 +6213,7 @@ sub cmdTalk {
 	} continue {
 		$steps_string .= " " unless (defined $nameID && $index == 0);
 	}
+	return if (defined($nameID) || $steps_string ne 'n') && _npcActionBlocked();
 	if (defined $nameID) {
 		AI::clear("route");
 		AI::queue("NPC", new Task::TalkNPC(type => 'talk', nameID => $nameID, sequence => $steps_string));
@@ -6223,6 +6230,7 @@ sub cmdTalkNPC {
 		my $nameID = $1;
 		my $sequence = $2;
 
+		return if _npcActionBlocked();
 		message TF("Talking to NPC with nameID %s using sequence: %s\n", $nameID, $sequence);
 
 		AI::queue("NPC", new Task::TalkNPC(
@@ -6243,6 +6251,7 @@ sub cmdTalkNPC {
 			return;
 		}
 
+		return if _npcActionBlocked();
 		message TF("Talking to NPC %s (nameID: %s, binID: %s) using sequence: %s\n",
 			$npc->name, $npc->{nameID}, $npc->{binID}, $sequence);
 
@@ -6261,6 +6270,7 @@ sub cmdTalkNPC {
 		return;
 	}
 
+	return if _npcActionBlocked();
 	message TF("Talking to NPC at (%d, %d) using sequence: %s\n", $x, $y, $sequence);
 	main::ai_talkNPC($x, $y, $sequence);
 }
