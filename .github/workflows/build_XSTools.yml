@@ -683,6 +683,7 @@ jobs:
         src/test/commands-move-missing-field.t
         src/test/commands-move-field-resolution.t
         src/test/commands-npc-guard.t
+        src/test/commands-where-missing-field.t
         src/test/roza-parser-compat.t
         src/test/roza-actor-dictionary.t
 
