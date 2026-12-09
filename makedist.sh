@@ -6,6 +6,7 @@ VERSION=`date +"%Y-%m-%d"`
 
 DIRS=(.
 	plugins/LATAMTranslate
+	plugins/zeroAmericasXKore
 	src
 	src/Actor
 	src/Actor/Slave
