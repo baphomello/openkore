@@ -521,7 +521,6 @@ sub recv {
 				next;
 			}
 			if ($self->getState() == Network::IN_GAME_BUT_UNINITIALIZED && $self->{uninitializedCharacter}) {
-				$self->initializeMessageIDEncryption($msg);
 				$self->serverSend($msg);
 				$bytesSent += length($msg);
 				next;
