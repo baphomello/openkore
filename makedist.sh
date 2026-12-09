@@ -106,6 +106,7 @@ DIRS=(.
 	src/test/Utils
 	src/Utils
 	src/Utils/StartupNotification
+	tools
 )
 PACKAGEDIR=$PACKAGE-$VERSION
 

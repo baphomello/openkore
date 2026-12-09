@@ -8,6 +8,7 @@ use Test::More;
 use File::Temp qw(tempdir);
 use File::Copy qw(copy);
 use Encode qw(encode);
+use MIME::Base64 qw(encode_base64);
 use Misc;
 use Globals;
 use Plugins;
@@ -54,6 +55,17 @@ is(actor_name($token), $token, 'an explicitly empty canonical setting disables f
 delete $Globals::config{rozaTranslationFile};
 Plugins::callHook('start3');
 is(actor_name($token), 'Test NPC', 'legacy setting works after canonical setting is removed');
+my @csv = ('') x 16;
+$csv[0] = 'test-key';
+$csv[7] = encode_base64(encode('UTF-8', 'Poring sintético 🌟'), '');
+write_dictionary('synthetic.csv', join(',', @csv) . "\n");
+my $tool = "$RealBin/../../tools/roza-actor-dictionary.pl";
+my $status = system($^X, $tool, '--lang', 'pt', '--output', "$dir/generated.json", "$dir/synthetic.csv");
+is($status, 0, 'synthetic client CSV converts to external dictionary');
+$Globals::config{rozaTranslationFile} = "$dir/generated.json";
+Plugins::callHook('start3');
+is(actor_name($token), 'Poring sintético 🌟', 'ROza loads converted Unicode dictionary');
+delete $Globals::config{rozaTranslationFile};
 $Globals::masterServers{'Synthetic Zero'} = {serverType => 'ZeroAmericas'};
 Plugins::callHook('start3');
 
