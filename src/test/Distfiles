@@ -47,6 +47,7 @@ zero-americas-send-guard.t
 zero-americas-receive.t
 zero-americas-load-confirm.t
 xkore-other-profile-init.t
+xkore-map-login-fragments.t
 latam-zero-localization.t
 roza-profile.t
 roza-parser-compat.t
