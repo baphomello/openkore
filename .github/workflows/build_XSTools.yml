@@ -668,6 +668,19 @@ jobs:
       run: |
         make test
 
+    - name: Run ROza compatibility tests
+      if: matrix.perl == 'latest'
+      run: >-
+        prove -I .
+        src/test/zero-americas-send-guard.t
+        src/test/zero-americas-receive.t
+        src/test/zero-americas-load-confirm.t
+        src/test/xkore-other-profile-init.t
+        src/test/latam-zero-localization.t
+        src/test/roza-profile.t
+        src/test/roza-parser-compat.t
+        src/test/roza-actor-dictionary.t
+
     - name: Test XSTools lazy compilation imports and failed-build recovery
       run: perl src/test/XSToolsCompileTest.pl
 
