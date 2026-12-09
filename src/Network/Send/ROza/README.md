@@ -6,3 +6,8 @@ need a server packet, including movement, do not work in this mode.
 
 The `ZeroAmericas` server type remains an alias for existing configurations.
 Both names use the same versioned receive and send implementations.
+
+The profile's `sendCryptKeys` were inherited from the Zero profile and have
+not been verified for ROza. They are not evidence that encrypted synthetic
+packets can be sent safely. The bundled profile has been exercised with XKore;
+it does not provide a validated configuration for direct login.
