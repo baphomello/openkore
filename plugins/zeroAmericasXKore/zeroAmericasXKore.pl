@@ -15,6 +15,7 @@ sub unload {
 sub serverSendPre {
 	my (undef, $args) = @_;
 	return unless $config{XKore} && $config{XKore} eq '1';
+	return unless $masterServer && (($masterServer->{serverType} || '') eq 'ROza' || ($masterServer->{serverType} || '') eq 'ZeroAmericas');
 	return unless $messageSender && $messageSender->{encryption};
 	return unless $messageSender->{encryption}->{crypt_key_3};
 
@@ -25,9 +26,7 @@ sub serverSendPre {
 	return unless defined $mapLogin;
 
 	my $switch = sprintf('%04X', unpack('v', substr($$message, 0, 2)));
-	my $wireMapLogin = $switch eq '0436'
-		&& $masterServer
-		&& (($masterServer->{serverType} || '') eq 'ROza' || ($masterServer->{serverType} || '') eq 'ZeroAmericas');
+	my $wireMapLogin = $switch eq '0436';
 	return unless $switch eq uc($mapLogin) || $wireMapLogin;
 
 	$messageSender->{encryption}->{crypt_key} = $messageSender->{encryption}->{crypt_key_1};

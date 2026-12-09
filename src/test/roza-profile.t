@@ -65,29 +65,48 @@ Settings::setTablesFolders(@oldFolders);
 
 Plugins::load("$RealBin/../../plugins/zeroAmericasXKore/zeroAmericasXKore.pl");
 $Globals::config{XKore} = 1;
-for my $profile ('ROza', 'ZeroAmericas', 'ROla') {
+for my $profile ('ROza', 'ZeroAmericas', 'ROla', 'Zero') {
 	$Globals::masterServer = {serverType => $profile};
 	$Globals::messageSender = {packet_lut => {map_login => '0072'}, encryption => {crypt_key => 99, crypt_key_1 => 17, crypt_key_3 => 1}};
+	my $expected = $profile eq 'ROza' || $profile eq 'ZeroAmericas' ? 17 : 99;
 	my $packet = pack('v', 0x0436);
 	Plugins::callHook('Network::serverSend/pre', {msg => \$packet});
-	is($Globals::messageSender->{encryption}{crypt_key}, $profile eq 'ROla' ? 99 : 17, "$profile bridge retains map-login policy");
+	is($Globals::messageSender->{encryption}{crypt_key}, $expected, "$profile bridge retains map-login policy");
 	$packet = pack('v', 0x0072);
 	Plugins::callHook('Network::serverSend/pre', {msg => \$packet});
-	is($Globals::messageSender->{encryption}{crypt_key}, 17, "$profile bridge recognizes configured login");
+	is($Globals::messageSender->{encryption}{crypt_key}, $expected, "$profile bridge scopes configured login");
 }
+$Globals::masterServer = undef;
+$Globals::messageSender = {packet_lut => {map_login => '0072'}, encryption => {crypt_key => 99, crypt_key_1 => 17, crypt_key_3 => 1}};
+my $packet = pack('v', 0x0072);
+Plugins::callHook('Network::serverSend/pre', {msg => \$packet});
+is($Globals::messageSender->{encryption}{crypt_key}, 99, 'bridge ignores an absent server profile');
+for my $profile (qw(ROza ZeroAmericas)) {
+	$Globals::masterServer = {serverType => $profile};
+	$Globals::messageSender = undef;
+	Plugins::callHook('Network::serverSend/pre', {msg => \$packet});
+	ok(!defined($Globals::messageSender), "$profile bridge preserves an absent sender");
+	for my $mode (0, 2) {
+		$Globals::config{XKore} = $mode;
+		$Globals::messageSender = {packet_lut => {map_login => '0072'}, encryption => {crypt_key => 99, crypt_key_1 => 17, crypt_key_3 => 1}};
+		Plugins::callHook('Network::serverSend/pre', {msg => \$packet});
+		is($Globals::messageSender->{encryption}{crypt_key}, 99, "$profile bridge ignores XKore mode $mode");
+	}
+}
+$Globals::config{XKore} = 1;
 my $calls = 0;
 my $spy = Plugins::addHook('Network::serverSend/pre', sub { $calls++ });
-for my $profile ('ROza', 'ZeroAmericas', 'ROla') {
+for my $profile ('ROza', 'ZeroAmericas', 'ROla', 'Zero') {
 	$Globals::masterServer = {serverType => $profile};
 	$Globals::messageSender = {packet_lut => {map_login => '0072'}, encryption => {crypt_key => 99, crypt_key_1 => 17, crypt_key_3 => 1}};
 	my $socket = bless {sent => []}, 'Local::ROzaSocket';
 	my $network = bless {client => $socket}, 'Local::ROzaNetwork';
 	$calls = 0;
 	$network->serverSend(pack('v', 0x0072));
-	my $allowed = $profile eq 'ROla';
+	my $allowed = $profile eq 'ROla' || $profile eq 'Zero';
 	is($calls, $allowed ? 1 : 0, "$profile actual send path hook policy");
 	is(scalar @{$socket->{sent}}, $allowed ? 1 : 0, "$profile actual send path socket policy");
-	is($Globals::messageSender->{encryption}{crypt_key}, $allowed ? 17 : 99, "$profile actual send path key policy");
+	is($Globals::messageSender->{encryption}{crypt_key}, 99, "$profile actual send path key policy");
 }
 Plugins::delHook($spy);
 Plugins::unload('zeroAmericasXKore');
