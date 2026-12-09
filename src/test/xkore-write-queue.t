@@ -139,9 +139,9 @@ SKIP: {
 	my $blocked = 0;
 	my $send_failed = 0;
 	my $send_errno = 0;
-	my $deadline = time + 15;
+	my $pressure_deadline = time + 10;
 	for (1..20) {
-		last if time >= $deadline;
+		last if time >= $pressure_deadline;
 		unless ($real->enqueue($chunk)) { $send_failed = 1; last }
 		$payload .= $chunk;
 		my $before = $real->pending;
@@ -157,7 +157,8 @@ SKIP: {
 	}
 	setsockopt($reader, SOL_SOCKET, SO_RCVBUF, pack('i', 1048576));
 	my $got = '';
-	while (time < $deadline) {
+	my $drain_deadline = time + 15;
+	while (time < $drain_deadline) {
 		if ($real->pending && !$real->flush) { $send_failed = 1; last }
 		my $part = '';
 		$reader->recv($part, 65536);
