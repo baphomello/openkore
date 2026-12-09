@@ -414,7 +414,8 @@ sub process {
 		$handleContainer->{bytesProcessed} += length($message);
 		$handleContainer->{lastPacketTime} = time;
 		if ($net && $net->version == 1 && $net->getState == Network::IN_GAME_BUT_UNINITIALIZED && $net->{uninitializedCharacter}
-			&& ($handleContainer->{hook_prefix} || '') eq 'Network::ClientReceive') {
+			&& (($handleContainer->{hook_prefix} || '') eq 'Network::ClientReceive'
+				|| !$net->can('isROzaProfile') || !$net->isROzaProfile)) {
 			push @result, $message;
 			next;
 		}
