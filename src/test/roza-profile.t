@@ -11,6 +11,17 @@ use Network::Send;
 use Network::XKore;
 use FileParsers;
 
+{
+	package Local::ROzaSocket;
+	sub send { push @{$_[0]{sent}}, $_[1] }
+}
+{
+	package Local::ROzaNetwork;
+	use base 'Network::XKore';
+	sub serverAlive { 1 }
+	sub DESTROY { }
+}
+
 for my $profile (qw(ROza ZeroAmericas)) {
 	$Globals::masterServer = { serverType => $profile };
 	my $receive = Network::Receive->create(undef, $profile);
@@ -53,5 +64,20 @@ for my $profile ('ROza', 'ZeroAmericas', 'ROla') {
 	Plugins::callHook('Network::serverSend/pre', {msg => \$packet});
 	is($Globals::messageSender->{encryption}{crypt_key}, 17, "$profile bridge recognizes configured login");
 }
+my $calls = 0;
+my $spy = Plugins::addHook('Network::serverSend/pre', sub { $calls++ });
+for my $profile ('ROza', 'ZeroAmericas', 'ROla') {
+	$Globals::masterServer = {serverType => $profile};
+	$Globals::messageSender = {packet_lut => {map_login => '0072'}, encryption => {crypt_key => 99, crypt_key_1 => 17, crypt_key_3 => 1}};
+	my $socket = bless {sent => []}, 'Local::ROzaSocket';
+	my $network = bless {client => $socket}, 'Local::ROzaNetwork';
+	$calls = 0;
+	$network->serverSend(pack('v', 0x0072));
+	my $allowed = $profile eq 'ROla';
+	is($calls, $allowed ? 1 : 0, "$profile actual send path hook policy");
+	is(scalar @{$socket->{sent}}, $allowed ? 1 : 0, "$profile actual send path socket policy");
+	is($Globals::messageSender->{encryption}{crypt_key}, $allowed ? 17 : 99, "$profile actual send path key policy");
+}
+Plugins::delHook($spy);
 Plugins::unload('zeroAmericasXKore');
 done_testing();
