@@ -672,6 +672,8 @@ jobs:
       if: matrix.perl == 'latest'
       run: >-
         prove -I .
+        src/test/xkore-write-queue.t
+        src/test/xkore-write-integration.t
         src/test/zero-americas-send-guard.t
         src/test/zero-americas-receive.t
         src/test/zero-americas-load-confirm.t

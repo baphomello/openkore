@@ -84,6 +84,7 @@ DIRS=(.
 	src/Network/Send/kRO
 	src/Network/Send/ZeroAmericas
 	src/Network/Send/ROza
+	src/Network/XKore
 	src/Network/XKore2
 	src/po
 	src/Poseidon
