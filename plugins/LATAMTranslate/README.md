@@ -23,6 +23,9 @@ The tool validates all three language columns, skips missing translations and
 rejects conflicting duplicate keys. It never overwrites an existing file. The
 destination directory must already exist and its filesystem must support hard
 links. No client data is bundled with the plugin or tool.
+On Windows, Perl may not support file paths outside the active system code
+page. If an input or output path cannot be opened, use an ASCII-only path;
+the translated text inside the JSON remains Unicode.
 An unknown token remains unchanged. Removing the setting disables this
 behavior, and the ROla dictionary is never used as a fallback.
 The earlier `zeroAmericasTranslationFile` setting remains supported if
