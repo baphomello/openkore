@@ -4308,14 +4308,22 @@ sub cmdMove {
 				my $file = $map_or_portal.'.fld2';
 				$file = File::Spec->catfile($Settings::fields_folder, $file) if ($Settings::fields_folder);
 				$file .= ".gz" if (! -f $file); # compressed file
-				if ($maps_lut{"${map_or_portal}.rsw"} || -f $file) {
-					my $move_field = eval { new Field(name => $map_or_portal) };
-					if (my $e = caught('FileNotFoundException', 'IOException')) {
+				if ($map_or_portal eq '') {
+					error TF("Map %s does not exist\n", $map_or_portal);
+					return;
+				}
+				my $move_field = eval { new Field(name => $map_or_portal) };
+				if (my $e = caught('FileNotFoundException', 'IOException')) {
+					if ($e->isa('FileNotFoundException') && !$maps_lut{"${map_or_portal}.rsw"} && !-f $file) {
+						error TF("Map %s does not exist\n", $map_or_portal);
+					} else {
 						error TF("Cannot load field %s: %s\n", $map_or_portal, $e);
-						return;
-					} elsif ($@) {
-						die $@;
 					}
+					return;
+				} elsif ($@) {
+					die $@;
+				}
+				if ($move_field) {
 					if (defined $x && defined $y) {
 						if ($move_field->isOffMap($x, $y)) {
 							error TF("Coordinates %s %s are off the map %s\n",$x, $y, $map_or_portal);
