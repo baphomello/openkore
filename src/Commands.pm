@@ -7076,7 +7076,7 @@ sub cmdWeight {
 }
 
 sub cmdWhere {
-	if (!$char) {
+	if (!$char || !$field) {
 		error T("Location not yet available.\n");
 		return;
 	}
