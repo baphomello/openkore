@@ -48,6 +48,7 @@ zero-americas-receive.t
 zero-americas-load-confirm.t
 latam-zero-localization.t
 roza-profile.t
+roza-actor-dictionary.t
 ErrorHandlerTest.pm
 CastConditionsTest.pm
 console-window.t
