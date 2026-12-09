@@ -55,8 +55,10 @@ sub simulate_parser {
 	$kore->clientSend($copy) if defined($copy) && $kore->shouldForwardParsedServerData;
 }
 
-local *Network::XKore::dataWaiting = sub { 1 };
-local *Network::XKore::timeOut = sub { 0 };
+local *Network::XKore::dataWaiting;
+local *Network::XKore::timeOut;
+*Network::XKore::dataWaiting = sub { 1 };
+*Network::XKore::timeOut = sub { 0 };
 $Globals::messageSender = {packet_lut => {map_login => '0436'}, encryption => {}};
 $Globals::masterServer = {serverType => 'ZeroAmericas'};
 $Globals::conState = Network::NOT_CONNECTED();

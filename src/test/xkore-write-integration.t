@@ -52,8 +52,10 @@ sub net {
 }
 $Globals::masterServer = {serverType => 'Zero'};
 $Globals::conState = Network::NOT_CONNECTED();
-local *Network::XKore::dataWaiting = sub { 1 };
-local *Network::XKore::timeOut = sub { 0 };
+local *Network::XKore::dataWaiting;
+local *Network::XKore::timeOut;
+*Network::XKore::dataWaiting = sub { 1 };
+*Network::XKore::timeOut = sub { 0 };
 my $socket = Local::Socket->new([2, 'again', 999]);
 my $kore = net($socket);
 my $a = pack('v', 0x0100);

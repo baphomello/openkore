@@ -22,8 +22,10 @@ use Globals;
 	sub DESTROY { }
 }
 
-local *Network::XKore::dataWaiting = sub { 1 };
-local *Network::XKore::timeOut = sub { 0 };
+local *Network::XKore::dataWaiting;
+local *Network::XKore::timeOut;
+*Network::XKore::dataWaiting = sub { 1 };
+*Network::XKore::timeOut = sub { 0 };
 my $payload = pack('v', 0x0436);
 my $frame = 'S' . pack('v', length $payload) . $payload;
 
