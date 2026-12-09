@@ -4274,12 +4274,14 @@ sub cmdMove {
 		$dist = $args_split[3];
 	}
 
+	my $send_blocked = (!defined($map_or_portal) || $map_or_portal ne 'stop')
+		&& $net->can('syntheticSendAllowed') && !$net->syntheticSendAllowed;
 
 	if ($map_or_portal eq "stop") {
 		AI::clear(qw/move route mapRoute/);
 		message T("Stopped all movement\n"), "success";
 	} else {
-		AI::clear(qw/move route mapRoute/);
+		AI::clear(qw/move route mapRoute/) unless $send_blocked;
 		if ($currentChatRoom ne "") {
 			error T("Error in function 'move' (Move Player)\n" .
 				"Unable to walk while inside a chat room!\n" .
@@ -4293,6 +4295,10 @@ sub cmdMove {
 				if ($portalsID[$map_or_portal]) {
 					unless ($field) {
 						error T("Cannot move: current map data is unavailable.\n");
+						return;
+					}
+					if ($send_blocked) {
+						error T("Cannot send movement while outgoing actions are disabled.\n");
 						return;
 					}
 					message TF("Move into portal number %s (%s,%s)\n",
@@ -4333,6 +4339,10 @@ sub cmdMove {
 							error TF("Coordinates %s %s are not walkable on the map %s\n",$x, $y, $map_or_portal);
 							return;
 						}
+					}
+					if ($send_blocked) {
+						error T("Cannot send movement while outgoing actions are disabled.\n");
+						return;
 					}
 					my $map_name = $maps_lut{"${map_or_portal}.rsw"} ? $maps_lut{"${map_or_portal}.rsw"} : T('Unknown Map');
 					if ($dist) {

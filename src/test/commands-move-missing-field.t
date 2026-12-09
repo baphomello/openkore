@@ -7,6 +7,7 @@ use Test::More;
 use Globals;
 use Commands;
 use Network;
+use Network::XKore;
 
 {
 	package Local::MoveNet;
@@ -15,6 +16,22 @@ use Network;
 {
 	package Local::DisconnectedNet;
 	sub getState { Network::NOT_CONNECTED() }
+}
+{
+	package Local::BlockedNet;
+	sub getState { Network::IN_GAME() }
+	sub syntheticSendAllowed { 0 }
+}
+{
+	package Local::AllowedNet;
+	sub getState { Network::IN_GAME() }
+	sub syntheticSendAllowed { 1 }
+}
+{
+	package Local::ActualXKore;
+	use base 'Network::XKore';
+	sub getState { Network::IN_GAME() }
+	sub DESTROY { }
 }
 {
 	package Local::MoveField;
@@ -32,7 +49,11 @@ my (@errors, @routes, @messages, @cleared);
 	local *Commands::message = sub { push @messages, $_[0] };
 	local *main::ai_route = sub { push @routes, [@_] };
 	local *AI::clear = sub { push @cleared, [@_] };
-	local *Field::new = sub { bless {}, 'Local::MoveField' };
+	local *Field::new = sub {
+		my ($class, %args) = @_;
+		FileNotFoundException->throw('missing test field') if $args{name} eq 'missing_map';
+		return bless {}, 'Local::MoveField';
+	};
 	my $ok = eval { Commands::cmdMove('move', '127 250'); 1 };
 	ok($ok, 'move coordinates survives missing current field') or diag($@);
 	like(join('', @errors), qr/current map/i, 'reports that current map data is unavailable');
@@ -86,5 +107,103 @@ my (@errors, @routes, @messages, @cleared);
 	Commands::cmdMove('move', '4 5');
 	like(join('', @errors), qr/logged in/i, 'disconnected command still reports login requirement');
 	is(scalar @routes, 0, 'disconnected command does not queue a route');
+	$Globals::field = bless {}, 'Local::MoveField';
+	$Globals::net = bless {}, 'Local::BlockedNet';
+	@errors = (); @routes = (); @cleared = ();
+	Commands::cmdMove('move', '4 5');
+	like(join('', @errors), qr/cannot send.*movement/i, 'blocked sending is explained to the user');
+	is(scalar @routes, 0, 'blocked sending does not queue a route');
+	is(scalar @cleared, 0, 'blocked sending does not clear existing tasks');
+	@errors = (); @messages = (); @cleared = ();
+	Commands::cmdMove('move', 'stop');
+	like(join('', @messages), qr/stopped all movement/i, 'move stop works when sending is blocked');
+	ok(@cleared > 0, 'move stop clears movement when sending is blocked');
+	@errors = (); @cleared = ();
+	Commands::cmdMove('move', '');
+	like(join('', @errors), qr/syntax error/i, 'invalid syntax still reports usage when sending is blocked');
+	unlike(join('', @errors), qr/cannot send.*movement/i, 'invalid syntax is not mistaken for blocked movement');
+	is(scalar @cleared, 0, 'invalid syntax preserves queue when sending is blocked');
+	$Globals::net = bless {}, 'Local::AllowedNet';
+	@errors = (); @routes = ();
+	Commands::cmdMove('move', '4 5');
+	is(scalar @errors, 0, 'allowed sender does not report a block');
+	is_deeply([@{$routes[-1]}[0..2]], ['prontera', 4, 5], 'allowed sender queues route normally');
+	for my $mode (qw(blocked allowed)) {
+		$Globals::net = bless {}, $mode eq 'blocked' ? 'Local::BlockedNet' : 'Local::AllowedNet';
+		for my $case (
+			['2', qr/no portals exist/i, 'missing portal'],
+			['missing_map', qr/map missing_map does not exist/i, 'missing map'],
+			['999 2', qr/off the map/i, 'out-of-bounds coordinates'],
+			['998 2', qr/not walkable/i, 'unwalkable coordinates'],
+		) {
+			@errors = (); @routes = (); @cleared = ();
+			Commands::cmdMove('move', $case->[0]);
+			like(join('', @errors), $case->[1], "$mode $case->[2] retains diagnostic");
+			unlike(join('', @errors), qr/cannot send.*movement/i, "$mode $case->[2] is not reported as a send block");
+			is(scalar @routes, 0, "$mode $case->[2] queues no route");
+			is(scalar @cleared, 0, "$mode $case->[2] preserves queue") if $mode eq 'blocked';
+		}
+		for my $case (
+			['chat', qr/unable to walk while inside a chat room/i],
+			['shop', qr/unable to walk while the shop is open/i],
+		) {
+			$Globals::currentChatRoom = $case->[0] eq 'chat' ? 'room' : '';
+			$Globals::shopstarted = $case->[0] eq 'shop' ? 1 : 0;
+			@errors = (); @routes = (); @cleared = ();
+			Commands::cmdMove('move', '4 5');
+			like(join('', @errors), $case->[1], "$mode $case->[0] retains diagnostic");
+			is(scalar @routes, 0, "$mode $case->[0] queues no route");
+			is(scalar @cleared, 0, "$mode $case->[0] preserves queue") if $mode eq 'blocked';
+		}
+		$Globals::currentChatRoom = '';
+		$Globals::shopstarted = 0;
+		for my $command ('prontera', 'prontera 4 5', '4 5 prontera') {
+			@errors = (); @routes = (); @cleared = ();
+			Commands::cmdMove('move', $command);
+			if ($mode eq 'blocked') {
+				like(join('', @errors), qr/cannot send.*movement/i, "$mode map form $command reports send block");
+				is(scalar @routes, 0, "$mode map form $command does not route");
+				is(scalar @cleared, 0, "$mode map form $command preserves queue");
+			} else {
+				is(scalar @errors, 0, "$mode map form $command has no error");
+				is($routes[-1][0], 'prontera', "$mode map form $command routes to map");
+				ok(@cleared > 0, "$mode map form $command clears prior route");
+			}
+		}
+		$Globals::field = undef;
+		for my $command ('4 5', '1') {
+			@errors = (); @routes = (); @cleared = ();
+			Commands::cmdMove('move', $command);
+			like(join('', @errors), qr/current map/i, "$mode $command reports missing current field");
+			unlike(join('', @errors), qr/cannot send.*movement/i, "$mode $command does not mask missing field");
+			is(scalar @routes, 0, "$mode $command queues no route without field");
+			is(scalar @cleared, 0, "$mode $command preserves queue without field") if $mode eq 'blocked';
+		}
+		$Globals::field = bless {}, 'Local::MoveField';
+		@errors = (); @routes = (); @cleared = ();
+		Commands::cmdMove('move', '1');
+		if ($mode eq 'blocked') {
+			like(join('', @errors), qr/cannot send.*movement/i, 'blocked valid portal reports send block');
+			is(scalar @routes, 0, 'blocked valid portal does not route');
+			is(scalar @cleared, 0, 'blocked valid portal preserves queue');
+		} else {
+			is(scalar @errors, 0, 'allowed valid portal has no error');
+			is_deeply([@{$routes[-1]}[0..2]], ['prontera', 42, 61], 'allowed valid portal routes');
+		}
+	}
+	for my $profile (qw(ROza ZeroAmericas ROla Zero)) {
+		$Globals::masterServer = {serverType => $profile};
+		$Globals::net = bless {}, 'Local::ActualXKore';
+		@errors = (); @routes = (); @cleared = ();
+		Commands::cmdMove('move', '4 5');
+		if ($profile eq 'ROza' || $profile eq 'ZeroAmericas') {
+			like(join('', @errors), qr/cannot send.*movement/i, "$profile reports real sender guard");
+			is(scalar @routes, 0, "$profile does not queue a route with sender guard");
+			is(scalar @cleared, 0, "$profile preserves existing tasks with sender guard");
+		} else {
+			is(scalar @errors, 0, "$profile is not blocked by sender guard");
+			is_deeply([@{$routes[-1]}[0..2]], ['prontera', 4, 5], "$profile queues route normally");
+		}
+	}
 }
 done_testing();
