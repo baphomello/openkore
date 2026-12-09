@@ -6183,7 +6183,7 @@ sub cmdTalk {
 			}
 
 		} elsif ($type eq "text") {
-			if ($args eq "") {
+			if (!defined($arg) || $arg eq "") {
 				error T("Error in function 'talk text' (Respond to NPC)\n" .
 					"You must specify a string.\n");
 				return;

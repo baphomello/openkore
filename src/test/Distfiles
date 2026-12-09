@@ -60,6 +60,7 @@ commands-move-missing-field.t
 commands-move-zero.t
 commands-move-field-resolution.t
 commands-npc-guard.t
+commands-talk-text.t
 commands-where-missing-field.t
 HandConditionsTest.pm
 QuestReceiveTest.pm
