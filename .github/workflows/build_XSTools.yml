@@ -681,6 +681,7 @@ jobs:
         src/test/latam-zero-localization.t
         src/test/roza-profile.t
         src/test/commands-move-missing-field.t
+        src/test/commands-move-zero.t
         src/test/commands-move-field-resolution.t
         src/test/commands-npc-guard.t
         src/test/commands-where-missing-field.t

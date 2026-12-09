@@ -57,6 +57,7 @@ ErrorHandlerTest.pm
 CastConditionsTest.pm
 console-window.t
 commands-move-missing-field.t
+commands-move-zero.t
 commands-move-field-resolution.t
 commands-npc-guard.t
 commands-where-missing-field.t

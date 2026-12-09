@@ -4246,7 +4246,7 @@ sub cmdMove {
 		$map_or_portal = $args_split[0];
 		$x = $args_split[1];
 		$y = $args_split[2];
-	} elsif (($args_split[0] =~ /^\S+$/) && !$args_split[1]) {
+	} elsif (($args_split[0] =~ /^\S+$/) && (!defined($args_split[1]) || $args_split[1] eq '')) {
 		# map only
 		$map_or_portal = $args_split[0];
 	} elsif (($args_split[0] =~ /^\d+$/) && ($args_split[1] =~ /^\d+$/) && !$args_split[2]) {
