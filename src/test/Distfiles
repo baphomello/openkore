@@ -55,6 +55,7 @@ ErrorHandlerTest.pm
 CastConditionsTest.pm
 console-window.t
 commands-move-missing-field.t
+commands-move-field-resolution.t
 HandConditionsTest.pm
 QuestReceiveTest.pm
 RodexCoreTest.pm
