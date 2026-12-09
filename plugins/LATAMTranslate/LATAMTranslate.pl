@@ -43,8 +43,8 @@ sub load {
 	Plugins::delHooks($base_hooks) if $base_hooks;
 	undef $base_hooks;
 	%strings_cache = ();
-	$zero_mode = $master && ($master->{serverType} || '') eq 'ZeroAmericas';
-	my $file = $zero_mode ? $config{zeroAmericasTranslationFile} : "$plugin_path/strings.json";
+	$zero_mode = $master && (($master->{serverType} || '') eq 'ROza' || ($master->{serverType} || '') eq 'ZeroAmericas');
+	my $file = $zero_mode ? (exists $config{rozaTranslationFile} ? $config{rozaTranslationFile} : $config{zeroAmericasTranslationFile}) : "$plugin_path/strings.json";
 	if ( $master && (($master->{serverType} || '') eq 'ROla' || ($zero_mode && defined $file && length $file)) ) {
 		my @handlers = (['actor_setName', \&setName, undef]);
 		push @handlers, (

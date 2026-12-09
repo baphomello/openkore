@@ -27,7 +27,7 @@ sub serverSendPre {
 	my $switch = sprintf('%04X', unpack('v', substr($$message, 0, 2)));
 	my $wireMapLogin = $switch eq '0436'
 		&& $masterServer
-		&& ($masterServer->{serverType} || '') eq 'ZeroAmericas';
+		&& (($masterServer->{serverType} || '') eq 'ROza' || ($masterServer->{serverType} || '') eq 'ZeroAmericas');
 	return unless $switch eq uc($mapLogin) || $wireMapLogin;
 
 	$messageSender->{encryption}->{crypt_key} = $messageSender->{encryption}->{crypt_key_1};

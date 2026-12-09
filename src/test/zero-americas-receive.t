@@ -50,6 +50,16 @@ is($copy, $r1 . $r2, 'coalesced pre-map and map chunks reach parser in order');
 simulate_parser($coalesced, $copy);
 is_deeply($socket->{sent}, [frame('R', $r1), frame('S', $s), frame('R', $r2)], 'coalesced frames are forwarded once in order including 02AE');
 
+$Globals::masterServer = {serverType => 'ROza'};
+$Globals::conState = Network::NOT_CONNECTED();
+my ($canonical, $canonical_socket) = new_kore(frame('R', $r1) . frame('S', $s) . frame('R', $r2));
+my $canonical_copy = $canonical->serverRecv;
+is($canonical_copy, $r1 . $r2, 'ROza coalesced frames reach parser in order');
+simulate_parser($canonical, $canonical_copy);
+is_deeply($canonical_socket->{sent}, [frame('R', $r1), frame('S', $s), frame('R', $r2)], 'ROza frames are forwarded exactly once');
+$Globals::masterServer = {serverType => 'ZeroAmericas'};
+$Globals::conState = Network::NOT_CONNECTED();
+
 my $frame = frame('R', $r1);
 my ($split, $split_socket) = new_kore(substr($frame, 0, 2), substr($frame, 2, 2), substr($frame, 4));
 is($split->serverRecv, undef, 'partial header is held');

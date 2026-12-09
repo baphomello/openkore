@@ -41,6 +41,22 @@ is(actor_name('Ordinary name'), 'Ordinary name', 'ordinary name is unchanged');
 is(actor_name("prefix $token suffix"), 'prefix Test NPC suffix', 'token resolves in surrounding text');
 ok(!Plugins::hasHook('packet_pre/npc_talk'), 'Zero profile does not alter dialogue hooks');
 
+$Globals::masterServers{'Synthetic Zero'} = {serverType => 'ROza'};
+Plugins::callHook('start3');
+is(actor_name($token), 'Test NPC', 'ROza accepts the earlier dictionary setting');
+write_dictionary('roza.json', '{"test-key":"Canonical"}');
+$Globals::config{rozaTranslationFile} = "$dir/roza.json";
+Plugins::callHook('start3');
+is(actor_name($token), 'Canonical', 'ROza prefers the canonical setting');
+$Globals::config{rozaTranslationFile} = '';
+Plugins::callHook('start3');
+is(actor_name($token), $token, 'an explicitly empty canonical setting disables fallback');
+delete $Globals::config{rozaTranslationFile};
+Plugins::callHook('start3');
+is(actor_name($token), 'Test NPC', 'legacy setting works after canonical setting is removed');
+$Globals::masterServers{'Synthetic Zero'} = {serverType => 'ZeroAmericas'};
+Plugins::callHook('start3');
+
 write_dictionary('zero.json', '{"test-key":"\u00e1rvore"}');
 Plugins::callHook('start3');
 is(actor_name($token), 'árvore', 'reload reads escaped UTF-8 text');

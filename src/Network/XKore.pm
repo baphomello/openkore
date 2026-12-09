@@ -127,7 +127,12 @@ sub serverRecv {
 }
 
 sub syntheticSendAllowed {
-	return !($masterServer && ($masterServer->{serverType} || '') eq 'ZeroAmericas');
+	return !isROzaProfile();
+}
+
+sub isROzaProfile {
+	my $type = $masterServer ? ($masterServer->{serverType} || '') : '';
+	return $type eq 'ROza' || $type eq 'ZeroAmericas';
 }
 
 sub serverSend {
@@ -234,7 +239,7 @@ sub clientSend {
 }
 
 sub shouldForwardParsedServerData {
-	return !($masterServer && ($masterServer->{serverType} || '') eq 'ZeroAmericas');
+	return !isROzaProfile();
 }
 
 sub sendRawToClient {
@@ -495,7 +500,7 @@ sub recv {
 			$self->{serverPackets} .= $msg;
 		} elsif ($type eq "S") {
 			# Server-bound (or "to server") packets
-			if ($masterServer && ($masterServer->{serverType} || '') eq 'ZeroAmericas'
+			if (isROzaProfile()
 				&& $self->isZeroAmericasMapLogin($msg)) {
 				$self->{zeroAmericasTransparent} = 1;
 				$self->setState(Network::IN_GAME_BUT_UNINITIALIZED);
@@ -510,7 +515,7 @@ sub recv {
 				$bytesSent += length($msg);
 				next;
 			}
-			if ($masterServer && ($masterServer->{serverType} || '') eq 'ZeroAmericas') {
+			if (isROzaProfile()) {
 				$self->sendRawToServer($msg);
 				$bytesSent += length($msg);
 				next;
@@ -754,9 +759,7 @@ sub isZeroAmericasMapLogin {
 
 	my $switch = sprintf("%04X", unpack("v", substr($msg, 0, 2)));
 	return 1 if $switch eq uc($mapLogin);
-	return $switch eq '0436'
-		&& $masterServer
-		&& ($masterServer->{serverType} || '') eq 'ZeroAmericas';
+	return $switch eq '0436' && isROzaProfile();
 }
 
 sub getRecvPackets {

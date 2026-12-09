@@ -54,6 +54,11 @@ $network->sendRawToServer($native);
 is_deeply($socket->{sent}, [$native_frame, $native_frame], 'map-mode native traffic passes unchanged');
 is($sender->{encryption}{crypt_key}, 17, 'native forwarding does not mutate the sender key');
 
+$Globals::masterServer = { serverType => 'ROza' };
+$sender->sendToServer($message);
+is($sender->{encryption}{crypt_key}, 17, 'ROza blocks the send before advancing encryption');
+is(scalar @{$socket->{sent}}, 2, 'ROza does not send the synthetic packet');
+
 delete $network->{zeroAmericasTransparent};
 $Globals::masterServer = { serverType => 'Zero' };
 $sender->sendToServer($message);
