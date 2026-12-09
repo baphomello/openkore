@@ -107,6 +107,9 @@ $socket = Local::Socket->new([]);
 $kore = net($socket);
 ok(!$kore->sendRawToClient('x' x 65536), 'oversized outer frame is rejected');
 is(length($socket->{wire}), 0, 'oversized outer frame writes no truncated header');
+ok(!exists $kore->{client} && !$socket->{alive}, 'oversized frame closes the connection');
+ok(!$kore->sendRawToClient('after'), 'oversized frame prevents later writes on old stream');
+is(length($socket->{wire}), 0, 'no later frame can reach the damaged stream');
 
 $socket = Local::Socket->new([('again') x 100]);
 $kore = net($socket);
@@ -130,6 +133,45 @@ $exception = $@;
 ok(!defined $result, 'nonblocking setup failure returns failure');
 is($exception, '', 'nonblocking setup failure does not throw');
 ok(!exists $kore->{client} && !$fresh->{alive}, 'nonblocking setup failure closes accepted socket');
+
+for my $profile ('Zero', 'ROla') {
+	for my $end ('', 'fatal') {
+		$Globals::masterServer = {serverType => $profile};
+		$Globals::conState = Network::NOT_CONNECTED();
+		$socket = Local::Socket->new([]);
+		$socket->{reads} = [frame('S','abc'), $end];
+		$kore = net($socket);
+		$kore->serverRecv;
+		$kore->serverRecv;
+		is($kore->clientRecv, 'abc', "$profile retains client-bound buffered bytes after " . ($end || 'EOF'));
+
+		$socket = Local::Socket->new([]);
+		$socket->{reads} = [frame('R','def'), $end];
+		$kore = net($socket);
+		$kore->clientRecv;
+		$kore->clientRecv;
+		is($kore->serverRecv, 'def', "$profile retains server-bound buffered bytes after " . ($end || 'EOF'));
+	}
+}
+
+$Globals::masterServer = {serverType => 'ROza'};
+$socket = Local::Socket->new([]);
+$socket->{reads} = [frame('R','xyz'), ''];
+$kore = net($socket);
+$kore->clientRecv;
+$kore->clientRecv;
+is($kore->serverRecv, 'xyz', 'ROza retains already forwarded server data after EOF');
+
+$Globals::masterServer = {serverType => 'Zero'};
+$socket = Local::Socket->new([]);
+$socket->{reads} = [frame('S','old-input')];
+$kore = net($socket);
+$kore->serverRecv;
+$fresh = Local::Socket->new([]);
+$fresh->{reads} = ['again'];
+$kore->{server} = bless {next => $fresh}, 'Local::Listener';
+$kore->waitForClient;
+is($kore->clientRecv, undef, 'new session discards old buffered incoming data');
 
 SKIP: {
 	my $listener = IO::Socket::INET->new(Listen => 2, LocalAddr => '127.0.0.1', LocalPort => 0, Proto => 'tcp');

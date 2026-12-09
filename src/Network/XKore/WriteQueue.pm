@@ -28,14 +28,24 @@ sub flush {
 	return 1 if $self->{flushing};
 	local $self->{flushing} = 1;
 	my $data = $self->{bytes};
-	my $sent = eval { $self->{socket}->send($data) };
-	if ($@) {
+	my ($sent, $exception, $err);
+	if ($^O eq 'MSWin32') {
+		$sent = eval { $self->{socket}->send($data) };
+		$err = 0 + $!;
+		$exception = $@;
+	} else {
+		local $SIG{PIPE} = 'IGNORE';
+		$sent = eval { $self->{socket}->send($data) };
+		$err = 0 + $!;
+		$exception = $@;
+	}
+	if ($exception) {
 		$self->{failed} = 1;
 		$self->{bytes} = '';
 		return 0;
 	}
 	if (!defined $sent) {
-		return 1 if $! == EAGAIN || $! == EWOULDBLOCK || $! == EINTR;
+		return 1 if $err == EAGAIN || $err == EWOULDBLOCK || $err == EINTR;
 		$self->{failed} = 1;
 		$self->{bytes} = '';
 		return 0;

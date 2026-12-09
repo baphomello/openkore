@@ -5,7 +5,7 @@ use lib "$RealBin/..";
 use Test::More;
 use Errno qw(EAGAIN EWOULDBLOCK EINTR ECONNRESET);
 use IO::Socket::INET;
-use Socket qw(SOL_SOCKET SO_SNDBUF);
+use Socket qw(SOL_SOCKET SO_SNDBUF AF_UNIX SOCK_STREAM PF_UNSPEC);
 use Network::XKore::WriteQueue;
 
 {
@@ -21,6 +21,12 @@ use Network::XKore::WriteQueue;
 		$self->{wire} .= substr($data, 0, $n);
 		return $n;
 	}
+}
+{
+	package Local::TrackedSocket;
+	use base 'IO::Socket';
+	our $tracker;
+	sub send { my $self = shift; syswrite($tracker, 'S'); return $self->SUPER::send(@_) }
 }
 
 my $mock = Local::ShortSocket->new([2, undef, 'interrupt', 2, 20]);
@@ -51,6 +57,44 @@ my $fatal = Network::XKore::WriteQueue->new(Local::ShortSocket->new(['fatal']), 
 ok($fatal->enqueue('payload'), 'enqueue before fatal failure');
 ok(!$fatal->flush, 'fatal socket error is surfaced');
 is($fatal->pending, 0, 'fatal socket error discards old data');
+
+SKIP: {
+	skip 'Unix socketpair unavailable', 3 if $^O eq 'MSWin32';
+	socketpair(my $left, my $right, AF_UNIX, SOCK_STREAM, PF_UNSPEC) or skip 'socketpair unavailable', 3;
+	pipe(my $track_in, my $track_out) or skip 'pipe unavailable', 3;
+	close $right;
+	my $pid = fork;
+	skip 'fork unavailable', 3 unless defined $pid;
+	if (!$pid) {
+		close $track_in;
+		$SIG{PIPE} = 'DEFAULT';
+		bless $left, 'Local::TrackedSocket';
+		$Local::TrackedSocket::tracker = $track_out;
+		my $closed = Network::XKore::WriteQueue->new($left, 64);
+		$closed->enqueue('write-to-closed-peer');
+		exit($closed->flush ? 1 : 0);
+	}
+	close $track_out;
+	waitpid($pid, 0);
+	my $status = $?;
+	my $marker = '';
+	sysread($track_in, $marker, 1);
+	is($marker, 'S', 'real socket send was invoked');
+	is($status & 127, 0, 'closed peer does not terminate the process with SIGPIPE');
+	is($status >> 8, 0, 'closed peer is reported as a write failure');
+	close $track_in;
+	close $left;
+}
+
+SKIP: {
+	skip 'SIGPIPE not available on Windows', 1 if $^O eq 'MSWin32';
+	my $handler = sub { };
+	local $SIG{PIPE} = $handler;
+	my $q = Network::XKore::WriteQueue->new(Local::ShortSocket->new([10]), 64);
+	$q->enqueue('safe');
+	$q->flush;
+	is($SIG{PIPE}, $handler, 'flush restores the previous SIGPIPE handler');
+}
 
 SKIP: {
 	my $listener = IO::Socket::INET->new(Listen => 1, LocalAddr => '127.0.0.1', LocalPort => 0, Proto => 'tcp');

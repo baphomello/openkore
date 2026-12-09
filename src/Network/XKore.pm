@@ -102,9 +102,6 @@ sub _discardClient {
 	my ($self) = @_;
 	delete $self->{writeQueue};
 	delete $self->{writeQueueSocket};
-	$self->{incomingPackets} = '';
-	$self->{serverPackets} = '';
-	$self->{clientPackets} = '';
 	my $socket = delete $self->{client};
 	$socket->close if $socket;
 }
@@ -133,7 +130,8 @@ sub _flushWriteQueue {
 sub _writeFrame {
 	my ($self, $type, $msg) = @_;
 	if (bytes::length($msg) > 65535) {
-		error T("XKore frame exceeds the protocol size limit.\n"), 'connection';
+		error T("XKore frame exceeds the protocol size limit; closing connection.\n"), 'connection';
+		$self->_discardClient;
 		return 0;
 	}
 	my $queue = $self->_writeQueue or return 0;
