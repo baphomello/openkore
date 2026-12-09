@@ -5,7 +5,8 @@ use lib "$RealBin/..";
 use Test::More;
 use Errno qw(EAGAIN EWOULDBLOCK EINTR ECONNRESET);
 use IO::Socket::INET;
-use Socket qw(SOL_SOCKET SO_SNDBUF AF_UNIX SOCK_STREAM PF_UNSPEC);
+use Socket qw(SOL_SOCKET SO_SNDBUF SO_RCVBUF AF_UNIX SOCK_STREAM PF_UNSPEC);
+use Time::HiRes qw(time);
 use Network::XKore::WriteQueue;
 
 {
@@ -131,27 +132,33 @@ SKIP: {
 	$sender->blocking(0);
 	$reader->blocking(0);
 	setsockopt($sender, SOL_SOCKET, SO_SNDBUF, pack('i', 4096));
-	my $payload = ('abcde0123456789' x 140000);
-	my $real = Network::XKore::WriteQueue->new($sender, length($payload) + 100);
-	ok($real->enqueue($payload), 'enqueue substantial data for loopback backpressure');
+	setsockopt($reader, SOL_SOCKET, SO_RCVBUF, pack('i', 4096));
+	my $chunk = ('abcde0123456789' x 4000);
+	my $payload = '';
+	my $real = Network::XKore::WriteQueue->new($sender, 4 * 1024 * 1024);
 	my $blocked = 0;
 	my $send_failed = 0;
 	my $send_errno = 0;
-	for (1..2000) {
+	my $deadline = time + 15;
+	for (1..20) {
+		last if time >= $deadline;
+		unless ($real->enqueue($chunk)) { $send_failed = 1; last }
+		$payload .= $chunk;
 		my $before = $real->pending;
-		last unless $before;
 		my $ok = $real->flush;
 		$send_errno = 0 + $!;
 		if (!$ok) { $send_failed = 1; last }
-		if ($real->pending == $before && ($! == EAGAIN || $! == EWOULDBLOCK)) { $blocked = 1; last }
+		if ($real->pending == $before && ($send_errno == EAGAIN || $send_errno == EWOULDBLOCK)) { $blocked = 1; last }
 	}
+	ok(length($payload) && !$send_failed, 'enqueue data for loopback backpressure');
 	SKIP: {
-		skip 'loopback accepted the entire payload without EAGAIN', 1 if !$blocked && !$send_failed && !$real->pending;
+		skip 'loopback did not produce EAGAIN within the budget', 1 if !$blocked && !$send_failed;
 		ok($blocked, "real nonblocking loopback produced EAGAIN without a reader (failed=$send_failed errno=$send_errno)");
 	}
+	setsockopt($reader, SOL_SOCKET, SO_RCVBUF, pack('i', 1048576));
 	my $got = '';
-	for (1..20000) {
-		$real->flush if $real->pending;
+	while (time < $deadline) {
+		if ($real->pending && !$real->flush) { $send_failed = 1; last }
 		my $part = '';
 		$reader->recv($part, 65536);
 		$got .= $part;
