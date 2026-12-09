@@ -66,4 +66,11 @@ is_deeply($other_socket->{sent}, [], 'other server waits for parsed result');
 simulate_parser($other, $other_copy);
 is_deeply($other_socket->{sent}, [frame('R', $r2)], 'other server retains normal parser forwarding');
 
+$Globals::conState = Network::IN_GAME_BUT_UNINITIALIZED();
+my ($initializing, $initializing_socket) = new_kore(frame('R', $r2));
+$initializing->{uninitializedCharacter} = 1;
+my $initializing_copy = $initializing->serverRecv;
+simulate_parser($initializing, $initializing_copy);
+is_deeply($initializing_socket->{sent}, [frame('R', $r2)], 'other server forwards initialization data exactly once');
+
 done_testing();

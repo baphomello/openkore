@@ -484,7 +484,6 @@ sub recv {
 			}
 			if ($self->getState() == Network::IN_GAME_BUT_UNINITIALIZED && $self->{uninitializedCharacter}) {
 				$self->clientSend($msg);
-				$self->{serverPackets} .= $msg;
 				next;
 			}
 			# Client-bound (or "from server") packets
