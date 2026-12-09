@@ -27,6 +27,7 @@ our $RE_TOKEN_BLOB = qr{
 }x;
 
 my $base_hooks;
+my $zero_mode;
 
 my $plugin_path = $Plugins::current_plugin_folder;
 
@@ -39,17 +40,23 @@ Plugins::register( 'LATAMTranslate', 'Fixes issues with localized strings.', \&u
 
 sub load {
 	my $master = $masterServers{ $config{master} };
-	if ( grep { $master->{serverType} eq $_ } qw(ROla) ) {
-		$base_hooks = Plugins::addHooks(
-			['actor_setName', \&setName, undef],
+	Plugins::delHooks($base_hooks) if $base_hooks;
+	undef $base_hooks;
+	%strings_cache = ();
+	$zero_mode = $master && ($master->{serverType} || '') eq 'ZeroAmericas';
+	my $file = $zero_mode ? $config{zeroAmericasTranslationFile} : "$plugin_path/strings.json";
+	if ( $master && (($master->{serverType} || '') eq 'ROla' || ($zero_mode && defined $file && length $file)) ) {
+		my @handlers = (['actor_setName', \&setName, undef]);
+		push @handlers, (
 			['packet_pre/public_chat', \&publicChatPre, undef],
 			['packet_pre/local_broadcast', \&localBroadcastPre, undef],
 			['packet_pre/system_chat', \&systemChatPre, undef],
 			['packet_pre/npc_talk', \&npcTalkPre, undef],
 			['pre/npc_talk_responses', \&npcTalkRespPre, undef],
 			['quest_mission_added', \&questMissionAdded, undef]
-		);
-		loadJSON();
+		) unless $zero_mode;
+		$base_hooks = Plugins::addHooks(@handlers);
+		loadJSON($file);
 	}
 
 }
@@ -63,10 +70,10 @@ sub unload {
 
 # Load actor_name.json
 sub loadJSON {
-	message "Loading strings.json...\n", "LATAMTranslate";
+	my ($file) = @_;
+	message(($zero_mode ? "Loading external dictionary...\n" : "Loading strings.json...\n"), "LATAMTranslate");
 	%strings_cache = ();
 
-	my $file = "$plugin_path/strings.json";
 	unless ( -r $file ) {
 		error( "[LATAMTranslate] Can't read $file\n" );
 		return;
@@ -87,9 +94,12 @@ sub loadJSON {
 		return;
 	}
 
+	if ($zero_mode) {
+		delete @{$data}{grep { !defined($data->{$_}) || ref($data->{$_}) || !length($data->{$_}) } keys %{$data}};
+	}
 	%strings_cache = %{$data};
 	my $count = scalar( keys %strings_cache );
-	message "[LATAMTranslate] Loaded $count actor names from strings.json\n", "LATAMTranslate";
+	message(($zero_mode ? "[LATAMTranslate] Loaded $count actor names from external dictionary\n" : "[LATAMTranslate] Loaded $count actor names from strings.json\n"), "LATAMTranslate");
 }
 
 sub debug {
@@ -105,6 +115,7 @@ sub translate_token {
         	utf8::decode($string);
 		return $string;
 	} else {
+		return "\x1C$token\x1C" if $zero_mode;
 		# print warning of missing token and the hex
 		my $hex = unpack("H*", $token);
 		message("[LATAMTranslate] Missing token: $token (hex: $hex)\n");

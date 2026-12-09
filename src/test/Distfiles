@@ -46,6 +46,7 @@ ZeroAmericasProfileTest.pm
 zero-americas-send-guard.t
 zero-americas-receive.t
 zero-americas-load-confirm.t
+latam-zero-localization.t
 ErrorHandlerTest.pm
 CastConditionsTest.pm
 console-window.t
