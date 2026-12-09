@@ -8,6 +8,8 @@ use Test::More;
 use Network::XKore;
 use Network;
 use Globals;
+use Network::MessageTokenizer;
+use Network::PacketParser;
 
 {
 	package Local::ReceiveSocket;
@@ -21,6 +23,24 @@ use Globals;
 	sub serverAlive { 1 }
 	sub setState { $Globals::conState = $_[1] }
 	sub initializeMessageIDEncryption { }
+	sub version { 1 }
+}
+{
+	package Local::ObservedParser;
+	use base 'Network::PacketParser';
+	sub parse_pre { }
+	sub willMangle { 0 }
+	sub parse {
+		my ($self, $msg) = @_;
+		push @{$self->{parsed}}, Network::MessageTokenizer::getMessageID($msg);
+		push @{$self->{sent_at_parse}}, [@{$self->{socket}{sent}}];
+		return {RAW_MSG => $msg};
+	}
+	sub unknownMessage {
+		my ($self, $args) = @_;
+		push @{$self->{unknown}}, $args->{switch};
+		push @{$self->{sent_at_parse}}, [@{$self->{socket}{sent}}];
+	}
 }
 
 sub frame { my ($type, $payload) = @_; return $type . pack('v', length $payload) . $payload }
@@ -82,5 +102,40 @@ $initializing->{uninitializedCharacter} = 1;
 my $initializing_copy = $initializing->serverRecv;
 simulate_parser($initializing, $initializing_copy);
 is_deeply($initializing_socket->{sent}, [frame('R', $r2)], 'other server forwards initialization data exactly once');
+
+for my $profile (qw(ROza ZeroAmericas)) {
+	for my $target (0x02F8, 0x02FC) {
+		for my $declared_length (4, 6) {
+			$Globals::masterServer = {serverType => $profile};
+			$Globals::conState = Network::IN_GAME();
+			my $first = pack('v3', 0x1234, 99, $target);
+			my $second = pack('v2', 0x0789, 7);
+			my $wire = frame('R', $first . $second);
+			my ($network, $observed_socket) = new_kore(substr($wire, 0, 2), substr($wire, 2));
+			$Globals::net = $network;
+			my $context = sprintf '%s %04X length %d', $profile, $target, $declared_length;
+			my %lengths = ('1234' => {length => $declared_length}, '0789' => {length => 4});
+			my $tokenizer = Network::MessageTokenizer->new(\%lengths);
+			my $parser = bless {
+				hook_prefix => 'Network::Receive', bytesProcessed => 0,
+				parsed => [], unknown => [], sent_at_parse => [], socket => $observed_socket,
+			}, 'Local::ObservedParser';
+			ok(!defined $network->serverRecv, "$context holds incomplete frame");
+			is_deeply($observed_socket->{sent}, [], "$context does not send incomplete frame");
+			my $data = $network->serverRecv;
+			is($data, $first . $second, "$context supplies original bytes to parser");
+			is_deeply($observed_socket->{sent}, [$wire], "$context sends raw frame to socket before parsing");
+			$tokenizer->add($data);
+			my @processed = $parser->process($tokenizer, $parser);
+			simulate_parser($network, $_) for @processed;
+			is_deeply($observed_socket->{sent}, [$wire], "$context does not send parsed data again");
+			is_deeply($parser->{sent_at_parse}, [([$wire]) x 2], "$context socket already has frame at parser callbacks");
+			my $short = $declared_length == 4;
+			is_deeply($parser->{parsed}, $short ? ['1234'] : ['1234', '0789'], "$context parses expected known messages");
+			is_deeply($parser->{unknown}, $short ? [sprintf('%04X', $target)] : [], "$context reports expected unknown switch");
+			is($tokenizer->getBuffer, '', "$context leaves no buffered bytes");
+		}
+	}
+}
 
 done_testing();
