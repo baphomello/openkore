@@ -90,6 +90,16 @@ is($actor->name, 'Hello / World', 'separate actor tokens are translated independ
 my $multiple_responses = [$joined];
 Plugins::callHook('pre/npc_talk_responses', {responses => $multiple_responses});
 is($multiple_responses->[0], 'Hello / World', 'separate response tokens are translated independently');
+for my $hook (qw(packet_pre/public_chat packet_pre/local_broadcast packet_pre/system_chat)) {
+	my $chat = {message => $joined};
+	Plugins::callHook($hook, $chat);
+	is($chat->{message}, 'Hello / World', "$hook translates separate tokens");
+}
+{
+	local $LATAMTranslate::questList = {1 => {missions => {2 => {mob_name => $joined}}}};
+	Plugins::callHook('quest_mission_added', {questID => 1, mission_id => 2});
+	is($LATAMTranslate::questList->{1}{missions}{2}{mob_name}, 'Hello / World', 'quest mission translates separate tokens');
+}
 $Globals::masterServer->{serverEncoding} = 'Western';
 my $cjk_result = eval { local $SIG{__DIE__}; display_dialogue("\x1ccjk\x1c") };
 is($cjk_result, '新しい', 'translation may contain characters outside server encoding');
