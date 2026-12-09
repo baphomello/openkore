@@ -33,7 +33,7 @@ for my $profile (qw(ROza ZeroAmericas)) {
 	is($receive->{packet_list}{'0BC9'}[0], 'zero_americas_passthrough', "$profile passthrough handler");
 	my $network = bless {}, 'Network::XKore';
 	ok(!$network->syntheticSendAllowed, "$profile blocks synthetic sends");
-	ok(!$network->shouldForwardParsedServerData, "$profile forwards received data only once");
+	ok(!$network->shouldForwardParsedServerData, "$profile disables parsed-data forwarding");
 	$Globals::messageSender = {packet_lut => {map_login => '0072'}};
 	ok($network->isZeroAmericasMapLogin(pack('v', 0x0436)), "$profile recognizes map login fallback");
 }
