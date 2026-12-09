@@ -4251,6 +4251,10 @@ sub cmdMove {
 		$map_or_portal = $args_split[0];
 	} elsif (($args_split[0] =~ /^\d+$/) && ($args_split[1] =~ /^\d+$/) && !$args_split[2]) {
 		# coordinates only
+		unless ($field) {
+			error T("Cannot move: current map data is unavailable.\n");
+			return;
+		}
 		$map_or_portal = $field->baseName;
 		$x = $args_split[0];
 		$y = $args_split[1];
@@ -4287,6 +4291,10 @@ sub cmdMove {
 		} else {
 			if ($map_or_portal =~ /^\d+$/) {
 				if ($portalsID[$map_or_portal]) {
+					unless ($field) {
+						error T("Cannot move: current map data is unavailable.\n");
+						return;
+					}
 					message TF("Move into portal number %s (%s,%s)\n",
 						$map_or_portal, $portals{$portalsID[$map_or_portal]}{'pos'}{'x'}, $portals{$portalsID[$map_or_portal]}{'pos'}{'y'});
 					main::ai_route($field->baseName, $portals{$portalsID[$map_or_portal]}{'pos'}{'x'}, $portals{$portalsID[$map_or_portal]}{'pos'}{'y'}, attackOnRoute => 1, noSitAuto => 1);

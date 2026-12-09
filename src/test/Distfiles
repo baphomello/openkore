@@ -54,6 +54,7 @@ roza-actor-dictionary.t
 ErrorHandlerTest.pm
 CastConditionsTest.pm
 console-window.t
+commands-move-missing-field.t
 HandConditionsTest.pm
 QuestReceiveTest.pm
 RodexCoreTest.pm

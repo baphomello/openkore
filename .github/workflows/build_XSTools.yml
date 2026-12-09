@@ -678,6 +678,7 @@ jobs:
         src/test/xkore-other-profile-init.t
         src/test/latam-zero-localization.t
         src/test/roza-profile.t
+        src/test/commands-move-missing-field.t
         src/test/roza-parser-compat.t
         src/test/roza-actor-dictionary.t
 
