@@ -215,7 +215,6 @@ sub npcTalkRespPre {
     my $responses = $args->{responses};
 
     for my $i (0 .. $#$responses) {
-        utf8::encode($responses->[$i]);
         _translate_tokens_inplace(\$responses->[$i]);
     }
 }

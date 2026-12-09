@@ -15,6 +15,7 @@ itemslotcounttable.txt
 ItemsTest.pm
 maps.txt
 NetworkTest.pm
+latam-dialogue.t
 ObjectListTest.pm
 pickupitems.txt
 dynamic_portals.txt
