@@ -752,6 +752,7 @@ sub initializeMessageIDEncryption {
 sub isZeroAmericasMapLogin {
 	my ($self, $msg) = @_;
 	return unless length($msg) >= 2;
+	return unless $messageSender && $messageSender->{packet_lut};
 
 	my $mapLogin = $messageSender->{packet_lut}{map_login};
 	return unless defined $mapLogin;

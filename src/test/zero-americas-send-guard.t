@@ -82,4 +82,20 @@ $sender->sendToServer($message);
 is($sender->{encryption}{crypt_key}, 2218, 'disconnected transport does not advance encryption');
 is(scalar @{$socket->{sent}}, 4, 'disconnected transport does not send');
 
+for my $profile (qw(ROza ZeroAmericas ROla)) {
+	$Globals::masterServer = { serverType => $profile };
+	$Globals::messageSender = undef;
+	ok(!$network->isZeroAmericasMapLogin($message), "$profile handles an absent sender");
+	ok(!defined($Globals::messageSender), "$profile does not create an absent sender");
+
+	my $missing_table = {};
+	$Globals::messageSender = $missing_table;
+	ok(!$network->isZeroAmericasMapLogin($message), "$profile handles an absent packet table");
+	is($Globals::messageSender, $missing_table, "$profile retains the sender reference");
+	is_deeply($missing_table, {}, "$profile does not create a packet table");
+
+	$Globals::messageSender = { packet_lut => { map_login => '1234' } };
+	ok($network->isZeroAmericasMapLogin(pack('v', 0x1234)), "$profile recognizes a configured map login");
+}
+
 done_testing();
