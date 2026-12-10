@@ -101,6 +101,12 @@ sub DESTROY {
 sub _discardClient {
 	my ($self) = @_;
 	delete $self->{nativeMoveReady};
+	delete $self->{nativeAttackReady};
+	delete $self->{nativeSkillReady};
+	delete $self->{nativeNpcContactReady};
+	delete $self->{nativeNpcAdvanceReady};
+	delete $self->{nativeNpcCloseReady};
+	delete $self->{nativeNpcChooseReady};
 	delete $self->{writeQueue};
 	delete $self->{writeQueueSocket};
 	my $socket = delete $self->{client};
@@ -177,7 +183,8 @@ sub serverRecv {
 }
 
 sub syntheticSendAllowed {
-	return 1;
+	my ($self) = @_;
+	return !$self->isROzaProfile;
 }
 
 sub isROzaProfile {
@@ -200,10 +207,84 @@ sub sendRawToServer {
 
 sub sendNativeMove {
 	my ($self, $x, $y) = @_;
-	return 0 unless $self->isROzaProfile && $self->serverAlive && $self->{nativeMoveReady};
+	return 0 unless $self->nativeMoveAvailable;
 	return 0 unless defined($x) && defined($y) && $x =~ /\A\d+\z/ && $y =~ /\A\d+\z/;
 	return 0 if $x > 1023 || $y > 1023;
 	return $self->_writeFrame('M', pack('v2', $x, $y));
+}
+
+sub nativeMoveAvailable {
+	my ($self) = @_;
+	return $self->isROzaProfile && $self->serverAlive && $self->{nativeMoveReady};
+}
+
+sub sendNativeAttack {
+	my ($self, $target, $repeat) = @_;
+	return 0 unless $self->isROzaProfile && $self->serverAlive && $self->{nativeAttackReady};
+	return 0 unless defined($target) && bytes::length($target) == 4 && unpack('V', $target) != 0;
+	return 0 unless defined($repeat) && ($repeat eq '0' || $repeat eq '1');
+	return $self->_writeFrame('A', $target . pack('C', $repeat));
+}
+
+sub _nativeSkillValid {
+	my ($skill, $level) = @_;
+	return 0 unless defined($skill) && defined($level) && $skill =~ /\A\d+\z/ && $level =~ /\A\d+\z/;
+	return 0 if $skill < 1 || $skill > 65535 || $level < 1 || $level > 65535;
+	return 0 if $skill == 10000 || $skill == 20000 || $skill == 20001 || $skill == 40000;
+	return 1;
+}
+
+sub sendNativeSkillTarget {
+	my ($self, $skill, $level, $target) = @_;
+	return 0 unless $self->isROzaProfile && $self->serverAlive && $self->{nativeSkillReady};
+	return 0 unless _nativeSkillValid($skill, $level);
+	return 0 unless defined($target) && bytes::length($target) == 4 && unpack('V', $target) != 0;
+	return $self->_writeFrame('T', pack('v2', $skill, $level) . $target);
+}
+
+sub sendNativeSkillGround {
+	my ($self, $skill, $level, $x, $y) = @_;
+	return 0 unless $self->isROzaProfile && $self->serverAlive && $self->{nativeSkillReady};
+	return 0 unless _nativeSkillValid($skill, $level);
+	return 0 if $skill == 125 || $skill == 220 || $skill == 264 || $skill == 2564;
+	return 0 unless defined($x) && defined($y) && $x =~ /\A\d+\z/ && $y =~ /\A\d+\z/;
+	return 0 if $x > 1023 || $y > 1023;
+	return $self->_writeFrame('G', pack('v4', $skill, $level, $x, $y));
+}
+
+sub sendNativeNpcContact {
+	my ($self, $id, $sprite) = @_;
+	return 0 unless $self->nativeNpcContactAvailable;
+	return 0 unless defined($id) && bytes::length($id) == 4 && unpack('V', $id) != 0;
+	return 0 unless defined($sprite) && $sprite =~ /\A\d+\z/ && $sprite > 0 && $sprite <= 65535;
+	return $self->_writeFrame('N', $id . pack('v', $sprite));
+}
+
+sub nativeNpcContactAvailable {
+	my ($self) = @_;
+	return $self->isROzaProfile && $self->serverAlive && $self->{nativeNpcContactReady};
+}
+
+sub sendNativeNpcAdvance {
+	my ($self, $id) = @_;
+	return 0 unless $self->isROzaProfile && $self->serverAlive && $self->{nativeNpcAdvanceReady};
+	return 0 unless defined($id) && bytes::length($id) == 4 && unpack('V', $id) != 0;
+	return $self->_writeFrame('J', $id);
+}
+
+sub sendNativeNpcClose {
+	my ($self, $id) = @_;
+	return 0 unless $self->isROzaProfile && $self->serverAlive && $self->{nativeNpcCloseReady};
+	return 0 unless defined($id) && bytes::length($id) == 4 && unpack('V', $id) != 0;
+	return $self->_writeFrame('Z', $id);
+}
+
+sub sendNativeNpcChoose {
+	my ($self, $id, $response) = @_;
+	return 0 unless $self->isROzaProfile && $self->serverAlive && $self->{nativeNpcChooseReady};
+	return 0 unless defined($id) && bytes::length($id) == 4 && unpack('V', $id) != 0;
+	return 0 unless defined($response) && $response =~ /\A\d+\z/ && $response >= 1 && $response <= 254;
+	return $self->_writeFrame('Y', $id . pack('C', $response));
 }
 
 sub serverDisconnect {
@@ -609,6 +690,18 @@ sub recv {
 			}
 		} elsif ($type eq "V" && $msg eq "M1") {
 			$self->{nativeMoveReady} = 1;
+		} elsif ($type eq "V" && $msg eq "A1") {
+			$self->{nativeAttackReady} = 1;
+		} elsif ($type eq "V" && $msg eq "T1") {
+			$self->{nativeSkillReady} = 1;
+		} elsif ($type eq "V" && $msg eq "N1") {
+			$self->{nativeNpcContactReady} = 1;
+		} elsif ($type eq "V" && $msg eq "J1") {
+			$self->{nativeNpcAdvanceReady} = 1;
+		} elsif ($type eq "V" && $msg eq "Z1") {
+			$self->{nativeNpcCloseReady} = 1;
+		} elsif ($type eq "V" && $msg eq "Y1") {
+			$self->{nativeNpcChooseReady} = 1;
 		} elsif ($type eq "K") {
 			# Keep-alive... useless.
 		}

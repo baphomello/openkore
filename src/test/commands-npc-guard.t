@@ -28,6 +28,7 @@ use Network::XKore;
 	package Local::XKoreNet;
 	use base 'Network::XKore';
 	sub getState { Network::IN_GAME() }
+	sub serverAlive { 1 }
 	sub DESTROY { }
 }
 {
@@ -144,7 +145,7 @@ my $in_npc = 0;
 		$in_npc = 0;
 	}
 
-	$Globals::net = bless {}, 'Local::XKoreNet';
+	$Globals::net = bless {nativeNpcContactReady => 1}, 'Local::XKoreNet';
 	for my $profile (qw(ROza ZeroAmericas ROla Zero)) {
 		$Globals::masterServer = {serverType => $profile};
 		@queue = (); @errors = (); @clear = ();
@@ -154,5 +155,11 @@ my $in_npc = 0;
 		is(scalar @clear, $blocked ? 0 : 1, "$profile preserves route clearing policy");
 		is(scalar @errors, $blocked ? 1 : 0, "$profile reports block only when applicable");
 	}
+	$Globals::masterServer = {serverType => 'ROza'};
+	$Globals::net = bless {}, 'Local::XKoreNet';
+	@queue = (); @errors = (); @clear = ();
+	Commands::cmdTalk('talk', '0');
+	is(scalar @queue, 0, 'ROza without native NPC contact queues no talk');
+	like(join('', @errors), qr/outgoing actions are disabled/i, 'missing native NPC capability reports a block');
 }
 done_testing();

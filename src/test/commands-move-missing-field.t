@@ -31,6 +31,7 @@ use Network::XKore;
 	package Local::ActualXKore;
 	use base 'Network::XKore';
 	sub getState { Network::IN_GAME() }
+	sub serverAlive { 1 }
 	sub DESTROY { }
 }
 {
@@ -193,11 +194,17 @@ my (@errors, @routes, @messages, @cleared);
 	}
 	for my $profile (qw(ROza ZeroAmericas ROla Zero)) {
 		$Globals::masterServer = {serverType => $profile};
-		$Globals::net = bless {}, 'Local::ActualXKore';
+		$Globals::net = bless {nativeMoveReady => 1}, 'Local::ActualXKore';
 		@errors = (); @routes = (); @cleared = ();
 		Commands::cmdMove('move', '4 5');
-		is(scalar @errors, 0, "$profile is not blocked by sender guard");
+		is(scalar @errors, 0, "$profile permits movement through its supported path");
 		is_deeply([@{$routes[-1]}[0..2]], ['prontera', 4, 5], "$profile queues route normally");
 	}
+	$Globals::masterServer = {serverType => 'ROza'};
+	$Globals::net = bless {}, 'Local::ActualXKore';
+	@errors = (); @routes = (); @cleared = ();
+	Commands::cmdMove('move', '4 5');
+	like(join('', @errors), qr/cannot send.*movement/i, 'ROza without native capability fails closed');
+	is(scalar @routes, 0, 'ROza without native capability queues no route');
 }
 done_testing();

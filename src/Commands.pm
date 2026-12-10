@@ -4275,7 +4275,8 @@ sub cmdMove {
 	}
 
 	my $send_blocked = (!defined($map_or_portal) || $map_or_portal ne 'stop')
-		&& $net->can('syntheticSendAllowed') && !$net->syntheticSendAllowed;
+		&& $net->can('syntheticSendAllowed') && !$net->syntheticSendAllowed
+		&& !($net->can('nativeMoveAvailable') && $net->nativeMoveAvailable);
 
 	if ($map_or_portal eq "stop") {
 		AI::clear(qw/move route mapRoute/);
@@ -6062,6 +6063,7 @@ sub cmdTake {
 
 sub _npcActionBlocked {
 	return 0 unless $net && $net->can('syntheticSendAllowed') && !$net->syntheticSendAllowed;
+	return 0 if $net->can('nativeNpcContactAvailable') && $net->nativeNpcContactAvailable;
 	error T("Cannot send NPC actions while outgoing actions are disabled.\n");
 	return 1;
 }
