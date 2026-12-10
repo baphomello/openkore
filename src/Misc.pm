@@ -3241,6 +3241,7 @@ sub getMeetingPositionCandidateSpots {
 # Returns: the position where the character should go to meet a moving monster.
 sub meetingPosition {
 	my ($actor, $actorType, $target, $attackMaxDistance, $runFromTargetActive) = @_;
+	return unless $field;
 
 	my $start_time = time;
 
