@@ -38,49 +38,49 @@ my $sender = bless {
 my $message = pack('v C3', 0x0085, 1, 2, 3);
 
 $sender->sendToServer($message);
-is($sender->{encryption}{crypt_key}, 17, 'blocked send does not advance encryption state');
-is(scalar @{$socket->{sent}}, 0, 'blocked send does not reach network');
+is($sender->{encryption}{crypt_key}, 88, 'synthetic send advances encryption state');
+is(scalar @{$socket->{sent}}, 1, 'synthetic send reaches network');
 
 my $native = pack('v C3', 0x1234, 4, 5, 6);
 my $native_frame = 'S' . pack('v', length $native) . $native;
 $network->sendRawToServer($native);
-is_deeply($socket->{sent}, [$native_frame], 'pre-map native traffic passes unchanged');
+is($socket->{sent}[-1], $native_frame, 'pre-map native traffic passes unchanged');
 
 $network->{zeroAmericasTransparent} = 1;
 $sender->sendToServer($message);
-is($sender->{encryption}{crypt_key}, 17, 'map-mode synthetic send does not advance encryption state');
-is(scalar @{$socket->{sent}}, 1, 'map-mode synthetic send does not reach network');
+is($sender->{encryption}{crypt_key}, 443, 'map-mode synthetic send advances encryption state');
+is(scalar @{$socket->{sent}}, 3, 'map-mode synthetic send reaches network');
 $network->sendRawToServer($native);
-is_deeply($socket->{sent}, [$native_frame, $native_frame], 'map-mode native traffic passes unchanged');
-is($sender->{encryption}{crypt_key}, 17, 'native forwarding does not mutate the sender key');
+is($socket->{sent}[-1], $native_frame, 'map-mode native traffic passes unchanged');
+is($sender->{encryption}{crypt_key}, 443, 'native forwarding does not mutate the sender key');
 
 $Globals::masterServer = { serverType => 'ROza' };
 $sender->sendToServer($message);
-is($sender->{encryption}{crypt_key}, 17, 'ROza blocks the send before advancing encryption');
-is(scalar @{$socket->{sent}}, 2, 'ROza does not send the synthetic packet');
+is($sender->{encryption}{crypt_key}, 2218, 'ROza advances the send encryption state');
+is(scalar @{$socket->{sent}}, 5, 'ROza sends the synthetic packet');
 
 delete $network->{zeroAmericasTransparent};
 $Globals::masterServer = { serverType => 'Zero' };
 $sender->sendToServer($message);
-is($sender->{encryption}{crypt_key}, 88, 'other XKore profiles keep their existing send behavior');
-is(scalar @{$socket->{sent}}, 3, 'other XKore profiles continue to send');
+is($sender->{encryption}{crypt_key}, 11093, 'other XKore profiles keep their existing send behavior');
+is(scalar @{$socket->{sent}}, 6, 'other XKore profiles continue to send');
 
 my $other = bless {sent => []}, 'Local::OtherNetwork';
 $sender->{net} = $other;
 $sender->sendToServer($message);
-is($sender->{encryption}{crypt_key}, 443, 'transports without the optional guard still advance encryption');
+is($sender->{encryption}{crypt_key}, 55468, 'transports without the optional guard still advance encryption');
 is(scalar @{$other->{sent}}, 1, 'transports without the optional guard still send');
 
 $sender->{net} = $network;
 $Globals::masterServer = undef;
 $sender->sendToServer($message);
-is($sender->{encryption}{crypt_key}, 2218, 'unset server profile preserves existing XKore send behavior');
-is(scalar @{$socket->{sent}}, 4, 'unset server profile does not reject a send');
+is($sender->{encryption}{crypt_key}, 277343, 'unset server profile preserves existing XKore send behavior');
+is(scalar @{$socket->{sent}}, 7, 'unset server profile does not reject a send');
 
 $network->{dead} = 1;
 $sender->sendToServer($message);
-is($sender->{encryption}{crypt_key}, 2218, 'disconnected transport does not advance encryption');
-is(scalar @{$socket->{sent}}, 4, 'disconnected transport does not send');
+is($sender->{encryption}{crypt_key}, 277343, 'disconnected transport does not advance encryption');
+is(scalar @{$socket->{sent}}, 7, 'disconnected transport does not send');
 
 for my $profile (qw(ROza ZeroAmericas ROla)) {
 	$Globals::masterServer = { serverType => $profile };

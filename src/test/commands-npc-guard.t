@@ -149,7 +149,7 @@ my $in_npc = 0;
 		$Globals::masterServer = {serverType => $profile};
 		@queue = (); @errors = (); @clear = ();
 		Commands::cmdTalk('talk', '0');
-		my $blocked = $profile eq 'ROza' || $profile eq 'ZeroAmericas';
+		my $blocked = 0;
 		is(scalar @queue, $blocked ? 0 : 1, "$profile talk respects its real transport policy");
 		is(scalar @clear, $blocked ? 0 : 1, "$profile preserves route clearing policy");
 		is(scalar @errors, $blocked ? 1 : 0, "$profile reports block only when applicable");

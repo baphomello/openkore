@@ -32,7 +32,7 @@ for my $profile (qw(ROza ZeroAmericas)) {
 	is($receive->{packet_list}{'0000'}[0], 'zero_americas_idle', "$profile idle handler");
 	is($receive->{packet_list}{'0BC9'}[0], 'zero_americas_passthrough', "$profile passthrough handler");
 	my $network = bless {}, 'Network::XKore';
-	ok(!$network->syntheticSendAllowed, "$profile blocks synthetic sends");
+	ok($network->syntheticSendAllowed, "$profile permits synthetic sends");
 	ok(!$network->shouldForwardParsedServerData, "$profile disables parsed-data forwarding");
 	$Globals::messageSender = {packet_lut => {map_login => '0072'}};
 	ok($network->isZeroAmericasMapLogin(pack('v', 0x0436)), "$profile recognizes map login fallback");
@@ -112,10 +112,11 @@ for my $profile ('ROza', 'ZeroAmericas', 'ROla', 'Zero') {
 	my $network = bless {client => $socket}, 'Local::ROzaNetwork';
 	$calls = 0;
 	$network->serverSend(pack('v', 0x0072));
-	my $allowed = $profile eq 'ROla' || $profile eq 'Zero';
+	my $allowed = 1;
 	is($calls, $allowed ? 1 : 0, "$profile actual send path hook policy");
 	is(scalar @{$socket->{sent}}, $allowed ? 1 : 0, "$profile actual send path socket policy");
-	is($Globals::messageSender->{encryption}{crypt_key}, 99, "$profile actual send path key policy");
+	my $expected_key = $profile eq 'ROza' || $profile eq 'ZeroAmericas' ? 17 : 99;
+	is($Globals::messageSender->{encryption}{crypt_key}, $expected_key, "$profile actual send path key policy");
 }
 Plugins::delHook($spy);
 Plugins::unload('zeroAmericasXKore');

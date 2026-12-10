@@ -100,6 +100,7 @@ sub DESTROY {
 
 sub _discardClient {
 	my ($self) = @_;
+	delete $self->{nativeMoveReady};
 	delete $self->{writeQueue};
 	delete $self->{writeQueueSocket};
 	my $socket = delete $self->{client};
@@ -176,7 +177,7 @@ sub serverRecv {
 }
 
 sub syntheticSendAllowed {
-	return !isROzaProfile();
+	return 1;
 }
 
 sub isROzaProfile {
@@ -195,6 +196,14 @@ sub serverSend {
 sub sendRawToServer {
 	my ($self, $msg) = @_;
 	return $self->_writeFrame('S', $msg) if ($self->serverAlive);
+}
+
+sub sendNativeMove {
+	my ($self, $x, $y) = @_;
+	return 0 unless $self->isROzaProfile && $self->serverAlive && $self->{nativeMoveReady};
+	return 0 unless defined($x) && defined($y) && $x =~ /\A\d+\z/ && $y =~ /\A\d+\z/;
+	return 0 if $x > 1023 || $y > 1023;
+	return $self->_writeFrame('M', pack('v2', $x, $y));
 }
 
 sub serverDisconnect {
@@ -598,6 +607,8 @@ sub recv {
 				$self->resetPacketState;
 				$self->setState(Network::NOT_CONNECTED);
 			}
+		} elsif ($type eq "V" && $msg eq "M1") {
+			$self->{nativeMoveReady} = 1;
 		} elsif ($type eq "K") {
 			# Keep-alive... useless.
 		}

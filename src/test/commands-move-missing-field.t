@@ -196,14 +196,8 @@ my (@errors, @routes, @messages, @cleared);
 		$Globals::net = bless {}, 'Local::ActualXKore';
 		@errors = (); @routes = (); @cleared = ();
 		Commands::cmdMove('move', '4 5');
-		if ($profile eq 'ROza' || $profile eq 'ZeroAmericas') {
-			like(join('', @errors), qr/cannot send.*movement/i, "$profile reports real sender guard");
-			is(scalar @routes, 0, "$profile does not queue a route with sender guard");
-			is(scalar @cleared, 0, "$profile preserves existing tasks with sender guard");
-		} else {
-			is(scalar @errors, 0, "$profile is not blocked by sender guard");
-			is_deeply([@{$routes[-1]}[0..2]], ['prontera', 4, 5], "$profile queues route normally");
-		}
+		is(scalar @errors, 0, "$profile is not blocked by sender guard");
+		is_deeply([@{$routes[-1]}[0..2]], ['prontera', 4, 5], "$profile queues route normally");
 	}
 }
 done_testing();

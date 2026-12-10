@@ -164,6 +164,17 @@ $kore->clientRecv;
 $kore->clientRecv;
 is($kore->serverRecv, 'xyz', 'ROza retains already forwarded server data after EOF');
 
+$socket = Local::Socket->new([]);
+$socket->{reads} = [frame('V','unknown'), frame('V','M1'), ''];
+$kore = net($socket);
+$kore->serverRecv;
+ok(!$kore->sendNativeMove(128, 246), 'unknown bridge capabilities do not enable movement');
+$kore->serverRecv;
+ok($kore->sendNativeMove(128, 246), 'advertised movement capability enables the native request');
+is($socket->{wire}, frame('M', pack('v2', 128, 246)), 'movement uses a dedicated frame');
+$kore->serverRecv;
+ok(!$kore->{nativeMoveReady}, 'disconnect clears the movement capability');
+
 $Globals::masterServer = {serverType => 'Zero'};
 $socket = Local::Socket->new([]);
 $socket->{reads} = [frame('S','old-input')];
