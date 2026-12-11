@@ -133,6 +133,27 @@ sub serverSend {
 	$self->{client}->send("S".pack("v", length($msg)).$msg) if ($self->serverAlive);
 }
 
+##
+# $net->hasCapability(name)
+#
+# Whether the injected DLL advertised an optional feature with a "V" frame.
+# Capabilities last as long as the client connection.
+sub hasCapability {
+	my ($self, $name) = @_;
+	return $self->{capabilities} && $self->{capabilities}{$name};
+}
+
+##
+# $net->sendFrame(kind, payload)
+#
+# Send a frame other than S/R to the injected DLL. Which kinds exist is
+# agreed with the DLL through hasCapability, not decided here.
+sub sendFrame {
+	my ($self, $kind, $payload) = @_;
+	return unless $self->serverAlive;
+	return defined $self->{client}->send($kind . pack("v", length($payload)) . $payload);
+}
+
 sub serverDisconnect {
 	return undef;
 }
@@ -397,6 +418,7 @@ sub waitForClient {
 	$self->{serverPackets} = '';
 	$self->{clientPackets} = '';
 	delete $self->{connectionContext};
+	delete $self->{capabilities};
 	$self->resetPacketState;
 	# Translation Comment: Waiting for the Ragnarok Online client to connect to X-Kore...
 	message " " . T("ready\n"), "startup";
@@ -484,6 +506,8 @@ sub recv {
 				$self->resetPacketState;
 				$self->setState(Network::NOT_CONNECTED);
 			}
+		} elsif ($type eq "V") {
+			$self->{capabilities}{$msg} = 1;
 		} elsif ($type eq "K") {
 			# Keep-alive... useless.
 		}
